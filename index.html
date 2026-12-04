@@ -369,6 +369,16 @@ body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(
 .brief .bchip{background:rgba(0,0,0,.6);border-color:rgba(255,255,255,.3);font-weight:500;letter-spacing:.14em}
 .brief .bclose{font-family:var(--body);font-weight:600;font-size:16px;letter-spacing:0;text-transform:none;background:#fff;color:#000;border-color:#fff;padding:16px}
 .brief :focus-visible{outline-color:#fff}
+/* buy me a coffee */
+.coffee{display:flex;align-items:center;justify-content:space-between;gap:12px 16px;flex-wrap:wrap;padding:16px}
+.coffee .ct{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:3px}
+.coffee .ct b{font-size:16px;font-weight:500;letter-spacing:-.01em}
+.coffee .ct span{font-size:13px;line-height:1.45;color:var(--muted)}
+.cofbtn{display:inline-flex;align-items:center;justify-content:center;gap:9px;flex:1 0 auto;min-height:52px;padding:0 20px;background:#ffd166;color:#000;border:1px solid #ffd166;font-family:var(--body);font-weight:600;font-size:16px;letter-spacing:-.01em;text-decoration:none;white-space:nowrap}
+.cofbtn svg,.hcof svg{flex:none}
+.cofbtn:active,.hcof:active{opacity:.7}
+.hcof{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid rgba(255,255,255,.2);background:#000;color:#fff;font-size:14px;font-weight:500;text-decoration:none}
+.hcof svg{color:#ffd166}
 </style>
 </head>
 <body>
@@ -385,6 +395,8 @@ var LIMITS={
   icing:{maxTemp:1, rh:90, spread:2},            /* at or below +1 °C with moisture */
   strikeMinutes:30                               /* 30-30 rule: wait 30 min after last thunder */
 };
+/* ===== Buy Me a Coffee. Paste the full page link between the quotes, e.g. "https://buymeacoffee.com/yourname". Left empty, the coffee section stays hidden. ===== */
+var COFFEE_URL="https://buymeacoffee.com/thepatweir";
 var MODELS=[["best_match","Best"],["ncep_hrrr_conus","HRRR 3 km"],["gem_hrdps_continental","HRDPS 2.5 km"],["gfs_seamless","GFS"]];
 var LV=["GO","CAUTION","DODGY","NO-GO"], LC=["var(--go)","var(--cau)","var(--dod)","var(--no)"];
 var THUNDER=[95,96,99], FOGGY=[45,48], DRIZZLE=[51,53,55,56,57,66,67];
@@ -1242,6 +1254,18 @@ function legend(){
     h("p",{style:"margin:0",text:"Advisory only. The pilot in command makes the call."}),
     h("p",{style:"margin:0"},"Weather data by ",h("a",{href:"https://open-meteo.com/",target:"_blank",rel:"noopener",text:"Open-Meteo.com"})," (NOAA HRRR/GFS, Environment Canada HRDPS)."+(S.fetched?" Updated "+new Date(S.fetched).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"})+".":"")));
 }
+function coffeeUrl(){var u=String(COFFEE_URL||"").trim(); return /^https:\/\/[^\s"'<>]+$/.test(u)?u:""}
+function coffeeLink(cls,label){
+  var a=h("a",{class:cls,href:coffeeUrl(),target:"_blank",rel:"noopener"});
+  a.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h12v5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 5.5V3.5M11.5 5.5V3.5M15 5.5V3.5"/></svg>';
+  a.appendChild(h("span",{text:label})); return a;
+}
+function coffeeCard(){
+  if(!coffeeUrl())return null;
+  return h("section",{class:"panel coffee","aria-label":"Support Go No-Go"},
+    h("div",{class:"ct"},h("b",{text:"Go No-Go is free."}),h("span",{text:"If it saved you a wasted call, a coffee keeps it running."})),
+    coffeeLink("cofbtn","Buy me a coffee"));
+}
 function searchView(hero){
   var input=h("input",{id:"q",type:"search",placeholder:"Enter an address or place",value:S.q,autocomplete:"off",oninput:function(ev){search(ev.target.value)}});
   var list=S.results.length?S.results:(S.q?[]:S.recent);
@@ -1296,6 +1320,7 @@ function heroView(){
       typing?h("div",{class:"hres"},S.results.length?S.results.map(function(l){return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}):[h("p",{class:"fine",text:"Searching…"})]):null,
       !typing&&rec.length?h("div",{class:"hlab",text:"Recent"}):null,
       !typing&&rec.length?h("div",{class:"hchips"},rec.map(function(l){return h("button",{onclick:function(){setLoc(l)}},l.name)})):null,
+      !typing&&coffeeUrl()?coffeeLink("hcof","Buy me a coffee"):null,
       h("p",{class:"fine",text:"Advisory only. The pilot in command makes the call."})));
 }
 function render(){
@@ -1319,7 +1344,7 @@ function render(){
       h("label",{class:"toggle",for:"shelter"},h("input",{id:"shelter",type:"checkbox",checked:S.shelter,onchange:function(ev){S.shelter=ev.target.checked;save("gng-shelter",S.shelter);render()}}),"Sheltered site")));
     out.push(h("div",{class:"bar"},h("button",{class:"btn pri",text:"Share the call",onclick:share}),h("button",{class:"btn bolt",text:"Report lightning",onclick:function(){strike(); toast("Lightning reported. Grounded for "+LIMITS.strikeMinutes+" min. Tap Undo report if that was a mistake.")}}),
       h("button",{class:"btn",text:S.loading?"Refreshing…":"Refresh",disabled:S.loading,onclick:fetchAll})));
-    out.push(table()); out.push(legend());
+    out.push(table()); var cc=coffeeCard(); if(cc)out.push(cc); out.push(legend());
   }
   if(S.toast)out.push(h("div",{class:"toast",role:"status",text:S.toast}));
   app.replaceChildren.apply(app,out);
