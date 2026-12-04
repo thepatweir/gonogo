@@ -338,8 +338,16 @@ td.cg{color:#7fe3a6}td.cy{color:#f5cd55}td.cr{color:#ff8f91;font-weight:500}
 /* landing */
 body.landing{background:#000}
 body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(0,0,0,.2) 34%,rgba(0,0,0,.1) 48%,rgba(0,0,0,.8) 76%,#000 100%)}
-.hero .htop{font-weight:500;letter-spacing:.2em}
+.hero .htop{font-weight:500;letter-spacing:.2em;gap:8px}
 .hero .htop b::before{width:6px;height:6px;background:#fff;box-shadow:none}
+.hero .htop-left{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;min-width:0;flex:1}
+.hero .htop-left span{letter-spacing:.2em}
+.install-wrap{position:relative;flex:none;max-width:46%}
+.install-btn{display:block;width:100%;border:1px solid rgba(255,255,255,.32);background:rgba(0,0,0,.5);color:#fff;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;padding:8px 9px;line-height:1.25;text-align:center;text-shadow:none;-webkit-tap-highlight-color:transparent}
+.install-btn:active{background:rgba(255,255,255,.12)}
+.install-hint{position:absolute;top:calc(100% + 8px);right:0;width:min(230px,72vw);z-index:6;padding:12px 12px 10px;background:rgba(0,0,0,.92);border:1px solid rgba(255,255,255,.28);color:#fff;text-shadow:none;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.install-hint p{margin:0;font-family:var(--body);font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;line-height:1.35;color:rgba(255,255,255,.92)}
+.install-hint-ok{align-self:flex-end;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:6px 8px}
 .big{font-weight:500;font-size:clamp(64px,21vw,104px);line-height:.86;letter-spacing:-.055em;text-transform:none}
 .big span,.big i{color:#fff}.big em{opacity:.4;font-weight:300}
 .hero .tag{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.7)}
@@ -1243,6 +1251,28 @@ function searchView(hero){
     list.length?h("div",{class:"results"},(S.q?[]:[h("small",{style:"color:var(--muted);font-weight:700",text:"RECENT"})]).concat(list.map(function(l){
       return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}))):null);
 }
+var installPrompt=null, installHint=false;
+function isStandalone(){return (window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||window.navigator.standalone===true}
+function isIos(){var ua=navigator.userAgent||""; return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}
+function installMode(){if(isStandalone())return null; if(installPrompt)return "prompt"; if(isIos())return "ios"; return null}
+function installBtn(){
+  var mode=installMode(); if(!mode)return null;
+  var btn=h("button",{class:"install-btn",type:"button","aria-label":"Save to Home Screen","aria-expanded":mode==="ios"?String(!!installHint):null,onclick:function(){
+    if(mode==="prompt"&&installPrompt){
+      installPrompt.prompt();
+      Promise.resolve(installPrompt.userChoice).then(function(){installPrompt=null;installHint=false;render()}).catch(function(){});
+    }else{installHint=!installHint;render()}
+  },text:"Save to Home Screen"});
+  var wrap=h("div",{class:"install-wrap"},btn);
+  if(installHint&&mode==="ios"){
+    wrap.appendChild(h("div",{class:"install-hint",role:"status"},
+      h("p",{text:"Tap the Share icon, then 'Add to Home Screen'."}),
+      h("button",{class:"install-hint-ok",type:"button",text:"Got it",onclick:function(ev){ev.stopPropagation();installHint=false;render()}})));
+  }
+  return wrap;
+}
+window.addEventListener("beforeinstallprompt",function(e){e.preventDefault();installPrompt=e;if(typeof render==="function")render()});
+window.addEventListener("appinstalled",function(){installPrompt=null;installHint=false;if(typeof render==="function")render()});
 function heroView(){
   var first=!S.heroSeen; S.heroSeen=true;
   var go=function(){S.splash=false;render();window.scrollTo(0,0);if(!S.data&&!S.loading)fetchAll()};
@@ -1254,7 +1284,9 @@ function heroView(){
   var typing=S.q.trim().length>=2, rec=S.recent.filter(function(l){return !S.loc||l.name!==S.loc.name||l.sub!==S.loc.sub});
   return h("section",{class:"hero"},
     h("div",{class:"hhead"},
-      h("div",{class:"htop"},h("b",{text:"Drone weather"}),h("span",{text:"Film crews"})),
+      (function(){var inst=installBtn(); return h("div",{class:"htop"},
+        inst?h("div",{class:"htop-left"},h("b",{text:"Drone weather"}),h("span",{text:"Film crews"})):h("b",{text:"Drone weather"}),
+        inst||h("span",{text:"Film crews"}))})(),
       h("h1",{class:"big"},h("span",{text:"Go"}),h("em",{text:"/"}),h("br"),h("i",{text:"No\u2011Go"})),
       h("p",{class:"tag",text:"Know before you fly."})),
     h("div",{class:"sheet"+(first?" first":"")},
@@ -1322,6 +1354,9 @@ document.addEventListener("visibilitychange",function(){if(!document.hidden&&S.d
   }
   chk(); document.addEventListener("visibilitychange",function(){if(document.visibilityState==="visible")chk()}); setInterval(chk,15*60000);
 })();
+</script>
+<script>
+if("serviceWorker" in navigator){navigator.serviceWorker.register("sw.js").catch(function(){})}
 </script>
 </body>
 </html>
