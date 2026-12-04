@@ -403,7 +403,7 @@ var THUNDER=[95,96,99], FOGGY=[45,48], DRIZZLE=[51,53,55,56,57,66,67];
 
 function load(k,d){try{var v=localStorage.getItem(k); return v==null?d:JSON.parse(v)}catch(e){return d}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
-var S={loc:load("gng-loc",null),recent:load("gng-recent",[]),model:load("gng-model","best_match"),shelter:load("gng-shelter",false),
+var S={loc:load("gng-loc",null),recent:load("gng-recent",[]),model:load("gng-model","best_match"),shelter:load("gng-shelter",false),unit:load("gng-unit","kmh")==="ms"?"ms":"kmh",
   strike:load("gng-strike",0),day:0,ens:null,modelNote:"",tzo:-new Date().getTimezoneOffset()*60,splash:false,data:null,mins:null,err:"",loading:false,searching:false,q:"",results:[],sel:null,toast:""};
 var app=document.getElementById("app");
 S.splash=!!S.loc; /* show the photo screen every time the app opens */
@@ -431,6 +431,9 @@ function dayName(t){return lt(t).toLocaleDateString("en-CA",{weekday:"long",mont
 function dayKey(t){var d=lt(t); return d.getUTCFullYear()+"-"+d.getUTCMonth()+"-"+d.getUTCDate()}
 function compass(deg){if(deg==null)return ""; return ["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8]}
 function r0(v){return v==null?"–":String(Math.round(v))}
+/* wind speed: everything is fetched and judged in km/h; these only change what is shown */
+function WU(){return S.unit==="ms"?"m/s":"km/h"}
+function sp(v){return v==null?"–":String(Math.round(S.unit==="ms"?v/3.6:v))}
 function visTxt(m){if(m==null)return "–"; if(m>=10000)return "10k+"; if(m>=1000)return (m/1000).toFixed(m>=5000?0:1)+"k"; return String(Math.round(m))}
 function ft(m){return Math.round(m*3.281)}
 
@@ -445,7 +448,7 @@ function judge(i,D){
   if(ws!=null||wg!=null){
     var wl=w>=LIMITS.wind.nogo?3:w>=LIMITS.wind.dodgy?2:w>=LIMITS.wind.caution?1:0;
     if(wl&&S.shelter){wl--; }
-    if(wl)add(wl,(wg!=null&&wg>=(ws||0)?"Gusts "+r0(wg):"Wind "+r0(ws))+" km/h"+(S.shelter?" (sheltered)":"")+(wl===1?", shots less stable":wl===2?", getting dodgy":", no-go"),"wind");
+    if(wl)add(wl,(wg!=null&&wg>=(ws||0)?"Gusts "+sp(wg):"Wind "+sp(ws))+" "+WU()+(S.shelter?" (sheltered)":"")+(wl===1?", shots less stable":wl===2?", getting dodgy":", no-go"),"wind");
   }
   var vis=H.visibility?H.visibility[i]:null;
   if(vis!=null){
@@ -487,7 +490,7 @@ function trend(i,lv){
   var H=S.data.hourly, L=lv.hourly, rd=lv.rd, out={wind:0,rain:0,vis:0,bits:[]}, k;
   function w(n){return Math.max(H.wind_speed_10m[n]||0,H.wind_gusts_10m[n]||0)}
   if(i+2<H.time.length){var a=w(i), b=w(i+2);
-    if(Math.max(a,b)>=30&&Math.abs(b-a)>=10){out.wind=b>a?1:-1; out.bits.push("Gusts "+(b>a?"building":"easing")+" to "+Math.round(b)+" by "+hm(H.time[i+2]))}}
+    if(Math.max(a,b)>=30&&Math.abs(b-a)>=10){out.wind=b>a?1:-1; out.bits.push("Gusts "+(b>a?"building":"easing")+" to "+sp(b)+" "+WU()+" by "+hm(H.time[i+2]))}}
   if(lv.byRadar&&rd.prev!=null){
     if(rd.rate>=0.3&&rd.rate>=rd.prev*1.5){out.rain=1; out.bits.push("Rain building on radar")}
     else if(rd.prev>=0.2&&rd.rate<0.1){out.rain=-1; out.bits.push("Rain just cleared on radar")}
@@ -859,11 +862,11 @@ function radarPanel(){
 function setView(v){R.view=v; if(v==="windy"&&R.timer)stopAnim(); radarAfterRender()}
 function radarAfterRender(){
   if(!R.wrap||!document.body.contains(R.wrap))return;
-  var key=S.loc.lat+","+S.loc.lon, windy=R.view==="windy";
+  var key=S.loc.lat+","+S.loc.lon+","+S.unit, windy=R.view==="windy";
   R.segW.setAttribute("aria-pressed",String(windy)); R.segE.setAttribute("aria-pressed",String(!windy));
   R.frame.style.display=windy?"block":"none"; R.wNote.style.display=windy?"block":"none"; R.ecBox.style.display=windy?"none":"flex";
   if(windy){
-    if(R.frameKey!==key){R.frameKey=key; R.frame.src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind=km/h&zoom=8&overlay=radar&product=radar&level=surface&marker=true&lat="+S.loc.lat+"&lon="+S.loc.lon+"&detailLat="+S.loc.lat+"&detailLon="+S.loc.lon}
+    if(R.frameKey!==key){R.frameKey=key; R.frame.src="https://embed.windy.com/embed.html?type=map&location=coordinates&metricRain=mm&metricTemp=%C2%B0C&metricWind="+(S.unit==="ms"?"m/s":"km/h")+"&zoom=8&overlay=radar&product=radar&level=surface&marker=true&lat="+S.loc.lat+"&lon="+S.loc.lon+"&detailLat="+S.loc.lat+"&detailLon="+S.loc.lon}
     return;
   }
   if(typeof L==="undefined")return;
@@ -941,7 +944,7 @@ function briefing(i0,end){
   if(now){
     var cc=H.cloud_cover?H.cloud_cover[i0]:null, sky=cc==null?"":cc<25?"clear skies":cc<60?"partly cloudy skies":cc<90?"mostly cloudy skies":"overcast skies";
     var w0=wv(i0), dir=WDIR[compass(lv.hourly.wind_direction_10m[0])]||"", p0=pr(i0), tr=trend(i0,lv);
-    var windBit=w0<25?"light winds":"a "+(w0<C?"brisk":w0<LIMITS.wind.dodgy?"blustery":"strong")+(dir?" "+dir:"")+" wind gusting to "+Math.round(w0)+" km/h", v0=vz(i0), foggy=v0!=null&&v0<1000;
+    var windBit=w0<25?"light winds":"a "+(w0<C?"brisk":w0<LIMITS.wind.dodgy?"blustery":"strong")+(dir?" "+dir:"")+" wind gusting to "+sp(w0)+" "+WU(), v0=vz(i0), foggy=v0!=null&&v0<1000;
     say(i0,"As of "+ck(Date.now()/1000)+": "+(p0<LIMITS.rain.wet?(foggy?"It's foggy on location, with visibility around "+Math.round(v0)+" m":"It's dry on location"+(sky?" under "+sky:"")):
       (p0<1?"Light showers are passing over the site":p0<LIMITS.rain.hammer?"It's raining on location, about "+mm(p0):"Heavy rain is coming down on location, about "+mm(p0))+
       (lv.byRadar&&tr.rain?(tr.rain>0?" and building on the radar":" and easing on the radar"):""))+(foggy&&p0<LIMITS.rain.wet?" and ":", with ")+windBit+".");
@@ -998,11 +1001,11 @@ function briefing(i0,end){
   var pdir=WDIR[compass(H.wind_direction_10m[pkI])]||"";
   var sev=pkW>=LIMITS.wind.nogo?", which is a hard no-go":pkW>=LIMITS.wind.dodgy?", which is dodgy":", so shots get less stable";
   if(pkW<25)say(pkI,"Winds stay light "+all()+".");
-  else if(pkW<C)say(pkI,"Expect a "+(pdir?pdir+" ":"")+"breeze, gusting up to "+Math.round(pkW)+" km/h "+part(H.time[pkI])+", but nothing over your limits.");
-  else if(pkI===i0)say(pkI,(now?"It's already gusty":"It's gusty from the start")+", near "+Math.round(pkW)+" km/h"+sev+(after>=0?", and it doesn't ease below "+C+" until about "+ck(H.time[after])+".":", and it stays above "+C+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
-  else say(pkI,(first===i0?(now?"It's already gusty":"It's gusty from the start")+", and gusts keep building to near "+Math.round(pkW)+" km/h around "+ck(H.time[pkI]):
-      (gmax.pk>=1?"Wind picks up too":"Wind is the one to watch")+(pkI===first?": gusts jump to around "+Math.round(pkW)+" km/h from about "+ck(H.time[first]):": gusts climb past "+C+" km/h from about "+ck(H.time[first])+", peaking near "+Math.round(pkW)+" km/h around "+ck(H.time[pkI])))+
-    sev+(after>=0?", then ease below "+C+" by about "+ck(H.time[after])+".":", and stay above "+C+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
+  else if(pkW<C)say(pkI,"Expect a "+(pdir?pdir+" ":"")+"breeze, gusting up to "+sp(pkW)+" "+WU()+" "+part(H.time[pkI])+", but nothing over your limits.");
+  else if(pkI===i0)say(pkI,(now?"It's already gusty":"It's gusty from the start")+", near "+sp(pkW)+" "+WU()+""+sev+(after>=0?", and it doesn't ease below "+sp(C)+" until about "+ck(H.time[after])+".":", and it stays above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
+  else say(pkI,(first===i0?(now?"It's already gusty":"It's gusty from the start")+", and gusts keep building to near "+sp(pkW)+" "+WU()+" around "+ck(H.time[pkI]):
+      (gmax.pk>=1?"Wind picks up too":"Wind is the one to watch")+(pkI===first?": gusts jump to around "+sp(pkW)+" "+WU()+" from about "+ck(H.time[first]):": gusts climb past "+sp(C)+" "+WU()+" from about "+ck(H.time[first])+", peaking near "+sp(pkW)+" "+WU()+" around "+ck(H.time[pkI])))+
+    sev+(after>=0?", then ease below "+sp(C)+" by about "+ck(H.time[after])+".":", and stay above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
   /* fog, icing, thunder */
   var fog=null,mv=null,ice=null,th=null;
   for(i=i0;i<end;i++){var v=H.visibility?H.visibility[i]:null; if(v!=null&&v<1000&&(mv==null||v<mv)){mv=v;fog=i}
@@ -1042,7 +1045,7 @@ function dayAhead(){
   }
   function why(b){
     var top=b.flags.filter(function(x){return !x.wet}).sort(function(a,c){return c.l-a.l})[0]; if(!top)return "";
-    if(top.k==="wind"){var g=0; for(var k=b.from;k<=b.to;k++)g=Math.max(g,H.wind_gusts_10m[k]||0,H.wind_speed_10m[k]||0); return " (gusts to "+Math.round(g)+")"}
+    if(top.k==="wind"){var g=0; for(var k=b.from;k<=b.to;k++)g=Math.max(g,H.wind_gusts_10m[k]||0,H.wind_speed_10m[k]||0); return " (gusts to "+sp(g)+" "+WU()+")"}
     return {rain:" (heavy rain)",ice:" (icing risk)",vis:" (fog)",storm:" (thunderstorms)"}[top.k]||"";
   }
   function span(b){var last=b.to===end-1; return b.from===i0?(last?"the whole stretch":"until "+hm(H.time[b.to]+3600)):(last?"from "+hm(H.time[b.from])+" on":hm(H.time[b.from])+" to "+hm(H.time[b.to]+3600))}
@@ -1064,7 +1067,7 @@ function dayAhead(){
     var v=H.visibility?H.visibility[i]:null; if(v!=null&&(minVis==null||v<minVis)){minVis=v;minVisT=H.time[i]}
   }
   var bits=[];
-  if(ws.length)bits.push("Wind "+Math.round(Math.min.apply(0,ws))+"–"+Math.round(Math.max.apply(0,ws))+" km/h"+(pgT?", strongest gust "+Math.round(pg)+" around "+hm(pgT):"")+".");
+  if(ws.length)bits.push("Wind "+sp(Math.min.apply(0,ws))+"–"+sp(Math.max.apply(0,ws))+" "+WU()+(pgT?", strongest gust "+sp(pg)+" around "+hm(pgT):"")+".");
   if(ts.length)bits.push("Temps "+Math.round(Math.min.apply(0,ts))+" to "+Math.round(Math.max.apply(0,ts))+"°C.");
   if(rainHrs.length)bits.push("About "+rain.toFixed(1)+" mm of rain, mostly "+hm(rainHrs[0])+" to "+hm(rainHrs[rainHrs.length-1]+3600)+".");
   else bits.push("Staying dry.");
@@ -1081,7 +1084,7 @@ function aheadBlock(title){
 }
 /* numbers, times and units get picked out in the full-screen brief */
 function marked(t){
-  var out=[], re=/(\d[\d.:]*(?:\s?(?:am|pm|km\/h|mm\/h|°C|m\b))|\bnoon\b|\bmidnight\b)/g, last=0, m;
+  var out=[], re=/(\d[\d.:]*(?:\s?(?:am|pm|km\/h|mm\/h|m\/s|°C|m\b))|\bnoon\b|\bmidnight\b)/g, last=0, m;
   while((m=re.exec(t))){if(m.index>last)out.push(t.slice(last,m.index)); out.push(h("b",{text:m[0]})); last=m.index+m[0].length}
   if(last<t.length)out.push(t.slice(last)); return out;
 }
@@ -1097,7 +1100,7 @@ function sceneOf(x){
   var kind=x.vis!=null&&x.vis<1000?"fog":x.rain>=LIMITS.rain.hammer?"heavy":x.rain>=LIMITS.rain.wet?"rain":x.cc==null?"partly":x.cc>=85?"cloud":x.cc>=25?"partly":"clear";
   var g=SKY[ph][kind], bits=[hmLong(x.at)];
   bits.push(kind==="fog"?"Fog "+Math.round(x.vis)+" m":x.rain>=LIMITS.rain.wet?"Rain "+x.rain.toFixed(1)+" mm/h":kind==="cloud"?"Overcast":kind==="partly"?"Some cloud":"Clear");
-  if(x.wind>=25)bits.push("Gusts "+Math.round(x.wind));
+  if(x.wind>=25)bits.push("Gusts "+sp(x.wind)+" "+WU());
   return {bg:"linear-gradient(180deg,"+g[0]+" 0%,"+g[1]+" 100%)",
     rain:x.rain<LIMITS.rain.wet?0:Math.min(.55,.16+x.rain/12), fast:x.rain>=LIMITS.rain.hammer||x.wind>=50,
     fog:kind==="fog"?.55:x.vis!=null&&x.vis<3000?.25:0, stars:ph==="night"&&kind==="clear"?1:ph==="night"&&kind==="partly"?.45:0,
@@ -1159,7 +1162,7 @@ function futureCard(){
   else card.appendChild(h("p",{class:"next",text:"Nothing over your limits in daylight."}));
   card.appendChild(h("div",{class:"facts"},
     h("div",{class:"fact"},h("small",{text:"Best window"}),h("b",{text:best?hm(H.time[best.a])+"–"+hm(H.time[best.b]+3600):"None in daylight"})),
-    h("div",{class:"fact"},h("small",{text:"Peak gust / temps"}),h("b",{text:(gs.length?Math.round(Math.max.apply(0,gs)):"–")+" km/h · "+(ts.length?Math.round(Math.min.apply(0,ts))+" to "+Math.round(Math.max.apply(0,ts))+"°C":"–")})),
+    h("div",{class:"fact"},h("small",{text:"Peak gust / temps"}),h("b",{text:(gs.length?sp(Math.max.apply(0,gs)):"–")+" "+WU()+" · "+(ts.length?Math.round(Math.min.apply(0,ts))+" to "+Math.round(Math.max.apply(0,ts))+"°C":"–")})),
     sun?h("div",{class:"fact"},h("small",{text:"Sunrise"}),h("b",{text:hmLong(sun.rise)})):null,
     sun?h("div",{class:"fact"},h("small",{text:"Sunset"}),h("b",{text:hmLong(sun.set)})):null));
   var cb=confBlock(); if(cb)card.appendChild(cb);
@@ -1191,7 +1194,7 @@ function verdictCard(){
   if(reasons.length)card.appendChild(h("ul",{class:"reasons"},reasons.map(function(x){var li=h("li",{text:x.t}); li.style.setProperty("--rc",flagColor(x)); return li})));
   else card.appendChild(h("p",{class:"next",text:"Nothing over your limits."}));
   var facts=h("div",{class:"facts"},
-    h("div",{class:"fact"},h("small",{text:"Wind / gust"}),h("b",{text:r0(val("wind_speed_10m"))+" / "+r0(val("wind_gusts_10m"))+" km/h "+compass(val("wind_direction_10m"))})),
+    h("div",{class:"fact"},h("small",{text:"Wind / gust"}),h("b",{text:sp(val("wind_speed_10m"))+" / "+sp(val("wind_gusts_10m"))+" "+WU()+" "+compass(val("wind_direction_10m"))})),
     h("div",{class:"fact"},h("small",{text:"Temp / humidity"}),h("b",{text:r0(val("temperature_2m"))+"°C / "+r0(val("relative_humidity_2m"))+"%"})),
     isNow?h("div",{class:"fact wide"},h("small",{text:"Trend, next 2 h"+(j.live.byRadar?" · radar "+hmLong(j.live.rd.time):"")}),h("b",{text:j.tr.bits.length?j.tr.bits.join(" · "):"Steady. No big swing coming."})):null,
     S.sel==null&&!S.day&&rl?h("div",{class:"fact wide"},h("small",{text:"Rain countdown (15-min steps)"}),h("b",{text:rl})):null,
@@ -1201,7 +1204,7 @@ function verdictCard(){
   if(isNow){
     /* keep the top card short so the radar is on screen when the app opens; the detail tiles sit under the radar */
     card.classList.add("compact");
-    card.appendChild(h("p",{class:"vline",text:"Wind "+r0(val("wind_speed_10m"))+", gusts "+r0(val("wind_gusts_10m"))+" km/h "+compass(val("wind_direction_10m"))+" \u00b7 "+r0(val("temperature_2m"))+"°C"+(j.tr.bits.length?" \u00b7 "+j.tr.bits[0]:"")}));
+    card.appendChild(h("p",{class:"vline",text:"Wind "+sp(val("wind_speed_10m"))+", gusts "+sp(val("wind_gusts_10m"))+" "+WU()+" "+compass(val("wind_direction_10m"))+" \u00b7 "+r0(val("temperature_2m"))+"°C"+(j.tr.bits.length?" \u00b7 "+j.tr.bits[0]:"")}));
     card.appendChild(aheadBlock("The day ahead"));
     S.detail=h("section",{class:"panel details"},h("h2",{text:"Right now, in detail"}),facts,nxt?h("p",{class:"next",text:nxt}):null,cb);
     return card;
@@ -1227,8 +1230,8 @@ function table(){
       rows.push(h("tr",{class:(idx===i0&&!S.day?"now":"")+(S.sel===idx?" sel":""),onclick:function(){S.sel=S.sel===idx?null:idx;render();window.scrollTo({top:0,behavior:"smooth"})}},
         h("td",{text:hm(t)}),
         h("td",{class:"v "+call(j).cls,text:call(j).w}),
-        h("td",{class:wl>=0?"l"+wl:null},r0(H.wind_speed_10m[idx]),h("small",{class:"dir",text:" "+compass(H.wind_direction_10m[idx])})),
-        h("td",{class:wl>=0?"l"+wl:null,text:r0(H.wind_gusts_10m[idx])}),
+        h("td",{class:wl>=0?"l"+wl:null},sp(H.wind_speed_10m[idx]),h("small",{class:"dir",text:" "+compass(H.wind_direction_10m[idx])})),
+        h("td",{class:wl>=0?"l"+wl:null,text:sp(H.wind_gusts_10m[idx])}),
         h("td",{class:il>=0?"l"+il:null,text:r0(H.temperature_2m[idx])}),
         h("td",{class:il>=0?"l"+il:null,text:r0(H.relative_humidity_2m[idx])}),
         h("td",{class:rl>0?"l"+rl:rl===0?"lw":(THUNDER.indexOf(H.weather_code[idx])>=0?"l1":null),text:(H.precipitation[idx]==null?"–":H.precipitation[idx].toFixed(1))+(THUNDER.indexOf(H.weather_code[idx])>=0?" ⚡":"")}),
@@ -1236,7 +1239,7 @@ function table(){
         S.ens?h("td",{class:hc==null?null:hc>=75?"cg":hc>=55?"cy":"cr",text:hc==null?"–":hc+"%"}):null));
     })(i);
   }
-  var head=h("tr",null,h("th",{text:"Time"}),h("th",{text:"Call"}),h("th",null,"Wind",h("small",{text:"km/h dir"})),h("th",null,"Gust",h("small",{text:"km/h"})),
+  var head=h("tr",null,h("th",{text:"Time"}),h("th",{text:"Call"}),h("th",null,"Wind",h("small",{text:WU()+" dir"})),h("th",null,"Gust",h("small",{text:WU()})),
     h("th",null,"Temp",h("small",{text:"°C"})),h("th",null,"RH",h("small",{text:"%"})),h("th",null,"Precip",h("small",{text:"mm/h"})),hasVis?h("th",null,"Vis",h("small",{text:"m"})):null,S.ens?h("th",null,"Conf",h("small",{text:"%"})):null);
   return h("div",{class:"panel tablewrap"},h("table",null,h("thead",null,head),h("tbody",null,rows)),
     hasVis?null:h("p",{class:"note",style:"font-size:13px;color:var(--muted);margin:0",text:"This model doesn't forecast visibility, so fog isn't checked. Switch to Best or HRRR for fog."}));
@@ -1244,7 +1247,7 @@ function table(){
 function legend(){
   var L=LIMITS;
   return h("section",{class:"panel legend"},h("h2",{text:"Your limits"}),h("ul",null,
-    h("li",{text:"Wind at ground, sustained or gust: caution "+L.wind.caution+", dodgy "+L.wind.dodgy+", no-go "+L.wind.nogo+" km/h. Sheltered drops it one level."}),
+    h("li",{text:"Wind at ground, sustained or gust: caution "+sp(L.wind.caution)+", dodgy "+sp(L.wind.dodgy)+", no-go "+sp(L.wind.nogo)+" "+WU()+". Sheltered drops it one level."}),
     h("li",{text:"Fog: caution under "+L.vis.caution+" m (~"+ft(L.vis.caution)+" ft), no-go under "+L.vis.nogo+" m (~"+ft(L.vis.nogo)+" ft). Forecasts rarely go that low, so trust your eyes."}),
     h("li",{text:"Rain: blue WET from "+L.rain.wet+" mm/h (spinner on), caution when it's hammering at "+L.rain.hammer+" mm/h, no-go at "+L.rain.nogo+" mm/h and up."}),
     h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, dodgy with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
@@ -1341,6 +1344,7 @@ function render(){
     out.push(verdictCard()); if(!S.day)out.push(radarPanel()); if(S.detail)out.push(S.detail);
     out.push(h("div",{class:"bar"},
       h("div",{class:"seg",role:"group","aria-label":"Forecast model"},MODELS.map(function(m){return h("button",{"aria-pressed":String(S.model===m[0]),text:m[1],onclick:function(){S.model=m[0];save("gng-model",m[0]);fetchAll()}})})),
+      h("div",{class:"seg",role:"group","aria-label":"Wind speed units"},[["kmh","km/h"],["ms","m/s"]].map(function(u){return h("button",{"aria-pressed":String(S.unit===u[0]),text:u[1],onclick:function(){S.unit=u[0];save("gng-unit",u[0]);render()}})})),
       h("label",{class:"toggle",for:"shelter"},h("input",{id:"shelter",type:"checkbox",checked:S.shelter,onchange:function(ev){S.shelter=ev.target.checked;save("gng-shelter",S.shelter);render()}}),"Sheltered site")));
     out.push(h("div",{class:"bar"},h("button",{class:"btn pri",text:"Share the call",onclick:share}),h("button",{class:"btn bolt",text:"Report lightning",onclick:function(){strike(); toast("Lightning reported. Grounded for "+LIMITS.strikeMinutes+" min. Tap Undo report if that was a mistake.")}}),
       h("button",{class:"btn",text:S.loading?"Refreshing…":"Refresh",disabled:S.loading,onclick:fetchAll})));
