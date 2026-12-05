@@ -347,6 +347,15 @@ body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(
 .install-hint{position:absolute;top:calc(100% + 8px);right:0;width:min(230px,72vw);z-index:6;padding:12px 12px 10px;background:rgba(0,0,0,.92);border:1px solid rgba(255,255,255,.28);color:#fff;text-shadow:none;display:flex;flex-direction:column;gap:8px;box-shadow:0 12px 32px rgba(0,0,0,.45)}
 .install-hint p{margin:0;font-family:var(--body);font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;line-height:1.35;color:rgba(255,255,255,.92)}
 .install-hint-ok{align-self:flex-end;border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:6px 8px}
+.ig-safari-note{display:flex;flex-direction:column;gap:8px;padding:12px 12px 10px;background:rgba(0,0,0,.92);border:1px solid rgba(255,255,255,.28);color:#fff;text-shadow:none;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.hero .ig-safari-note{margin:0 6px 4px}
+.ig-safari-note p{margin:0;font-family:var(--body);font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;line-height:1.35;color:rgba(255,255,255,.92)}
+.ig-safari-note .ig-safari-fallback{font-size:12px;color:rgba(255,255,255,.7)}
+.ig-safari-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ig-safari-open,.ig-safari-dismiss{border:1px solid rgba(255,255,255,.4);background:transparent;color:#fff;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:6px 8px;text-decoration:none}
+.ig-safari-open{background:#fff;color:#000;border-color:#fff}
+.ig-share-arrow{position:fixed;left:0;right:0;bottom:0;z-index:30;pointer-events:none;display:flex;justify-content:center;padding-bottom:calc(2px + env(safe-area-inset-bottom))}
+.ig-share-arrow i{display:block;width:14px;height:14px;border-right:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(45deg);margin-bottom:8px;filter:drop-shadow(0 0 1px #000) drop-shadow(0 1px 3px rgba(0,0,0,.85))}
 .big{font-weight:500;font-size:clamp(64px,21vw,104px);line-height:.86;letter-spacing:-.055em;text-transform:none}
 .big span,.big i{color:#fff}.big em{opacity:.4;font-weight:300}
 .hero .tag{font-family:var(--mono);font-size:11.5px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.7)}
@@ -1280,9 +1289,40 @@ function searchView(hero){
 var installPrompt=null, installHint=false;
 function isStandalone(){return (window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||window.navigator.standalone===true}
 function isIos(){var ua=navigator.userAgent||""; return /iPhone|iPad|iPod/i.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}
+function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function lsSet(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+function fromInstagram(){
+  var ua=navigator.userAgent||"", ref=document.referrer||"", src="", frm="";
+  try{var p=new URL(location.href).searchParams; src=(p.get("utm_source")||"").toLowerCase(); frm=(p.get("from")||"").toLowerCase()}catch(e){}
+  var hit=/Instagram/i.test(ua)||/instagram\.com/i.test(ref)||src==="ig"||src==="instagram"||frm==="ig";
+  if(hit){lsSet("gng-from-ig","1"); return true}
+  return lsGet("gng-from-ig")==="1";
+}
+function isInAppBrowser(){
+  var ua=navigator.userAgent||"";
+  return /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Messenger|Twitter|TikTok|musical_ly|Bytedance|ByteLocale|Snapchat|LinkedIn|Line\/|MicroMessenger|WhatsApp|Pinterest/i.test(ua);
+}
 function installMode(){if(isStandalone())return null; if(installPrompt)return "prompt"; if(isIos())return "ios"; return null}
+function maybeAutoIgHint(){
+  if(isStandalone()||!fromInstagram()||isInAppBrowser()||!isIos())return;
+  if(lsGet("gng-ig-hint")==="1")return;
+  lsSet("gng-ig-hint","1");
+  installHint=true;
+}
+function igSafariNote(){
+  if(isStandalone()||!fromInstagram()||!isInAppBrowser()||lsGet("gng-ig-note")==="1")return null;
+  var href="x-safari-https://thepatweir.github.io/gonogo/?from=ig";
+  return h("div",{class:"ig-safari-note",role:"status"},
+    h("p",{text:"For the full app, open this in Safari."}),
+    h("div",{class:"ig-safari-actions"},
+      h("a",{class:"ig-safari-open",href:href,rel:"noopener",onclick:function(ev){ev.preventDefault();location.href=href},text:"Open in Safari"}),
+      h("button",{class:"ig-safari-dismiss",type:"button",text:"Dismiss",onclick:function(){lsSet("gng-ig-note","1");render()}})),
+    h("p",{class:"ig-safari-fallback",text:"Or tap \u2022\u2022\u2022 and choose Open in external browser."}));
+}
 function installBtn(){
   var mode=installMode(); if(!mode)return null;
+  if(fromInstagram()&&isInAppBrowser())return null;
+  var igHint=fromInstagram()&&!isInAppBrowser();
   var btn=h("button",{class:"install-btn",type:"button","aria-label":"Save to Home Screen","aria-expanded":mode==="ios"?String(!!installHint):null,onclick:function(){
     if(mode==="prompt"&&installPrompt){
       installPrompt.prompt();
@@ -1292,8 +1332,9 @@ function installBtn(){
   var wrap=h("div",{class:"install-wrap"},btn);
   if(installHint&&mode==="ios"){
     wrap.appendChild(h("div",{class:"install-hint",role:"status"},
-      h("p",{text:"Tap the Share icon, then 'Add to Home Screen'."}),
-      h("button",{class:"install-hint-ok",type:"button",text:"Got it",onclick:function(ev){ev.stopPropagation();installHint=false;render()}})));
+      h("p",{text:igHint?"Tap Share (or \u2022\u2022\u2022 then Share), then Add to Home Screen.":"Tap the Share icon, then 'Add to Home Screen'."}),
+      h("button",{class:"install-hint-ok",type:"button",text:"Got it",onclick:function(ev){ev.stopPropagation();installHint=false;if(igHint)lsSet("gng-ig-hint","1");render()}})));
+    if(igHint)wrap.appendChild(h("div",{class:"ig-share-arrow","aria-hidden":"true"},h("i")));
   }
   return wrap;
 }
@@ -1310,6 +1351,7 @@ function heroView(){
   var typing=S.q.trim().length>=2, rec=S.recent.filter(function(l){return !S.loc||l.name!==S.loc.name||l.sub!==S.loc.sub});
   return h("section",{class:"hero"},
     h("div",{class:"hhead"},
+      igSafariNote(),
       (function(){var inst=installBtn(); return h("div",{class:"htop"},
         inst?h("div",{class:"htop-left"},h("b",{text:"Drone weather"}),h("span",{text:"Film crews"})):h("b",{text:"Drone weather"}),
         inst||h("span",{text:"Film crews"}))})(),
@@ -1349,6 +1391,7 @@ function render(){
       h("button",{class:"btn",text:S.loading?"Refreshing…":"Refresh",disabled:S.loading,onclick:fetchAll})));
     out.push(table()); var cc=coffeeCard(); if(cc)out.push(cc); out.push(legend());
   }
+  if(!landing){var igNote=igSafariNote(); if(igNote)out.unshift(igNote)}
   if(S.toast)out.push(h("div",{class:"toast",role:"status",text:S.toast}));
   app.replaceChildren.apply(app,out);
   var pc=app.querySelector('.chip[aria-pressed="true"]'); if(pc){var row=pc.parentNode; row.scrollLeft=pc.offsetLeft-row.offsetLeft-row.clientWidth/2+pc.clientWidth/2}
@@ -1357,6 +1400,8 @@ function render(){
 }
 function strike(){S.strike=Date.now(); save("gng-strike",S.strike); render()}
 
+fromInstagram();
+maybeAutoIgHint();
 render();
 if(S.loc&&S.loc.name==="My location"&&!S.loc.gps){S.loc.gps=true}
 if(S.loc)fetchAll();
