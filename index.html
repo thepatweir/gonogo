@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-07c";</script>
+<script>var APP_VER="2026-12-07d";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -772,6 +772,26 @@ function storyLayout(ctx,text,maxW,size,reg,bold){
 function storyDraw(ctx,lines,x0,y,lh,reg,bold,col,hotCol){
   lines.forEach(function(L){L.forEach(function(t){ctx.font=t.hot?bold:reg; ctx.fillStyle=t.hot?hotCol:col; ctx.fillText(t.w,x0+t.x,y)}); y+=lh}); return y;
 }
+
+/* the story shows a city, never a street address: ask Photon once per spot, fall back to the saved area */
+var PROV={"British Columbia":"BC","Alberta":"AB","Saskatchewan":"SK","Manitoba":"MB","Ontario":"ON","Quebec":"QC","New Brunswick":"NB","Nova Scotia":"NS","Prince Edward Island":"PE","Newfoundland and Labrador":"NL","Yukon":"YT","Northwest Territories":"NT","Nunavut":"NU","Washington":"WA","Oregon":"OR","California":"CA","Idaho":"ID","Montana":"MT","Alaska":"AK","Nevada":"NV","Arizona":"AZ","Utah":"UT","Colorado":"CO","Texas":"TX","New York":"NY","Florida":"FL"};
+function cityGuess(l){
+  var parts=String(l.sub||"").split(",").map(function(x){return x.trim()}).filter(function(x){return x&&!/^[A-Z]{2}$/.test(x)&&!PROV[x]});
+  var nm=String(l.name||"").replace(/^Near\s+/,"");
+  if(nm&&!/\d/.test(nm)&&!/\b(street|st|avenue|ave|road|rd|drive|dr|way|lane|ln|crescent|cres|place|pl|boulevard|blvd|court|ct|highway|hwy)\b/i.test(nm))return nm;
+  return parts.length?parts[parts.length-1]:nm;
+}
+async function storyCity(){
+  var l=S.loc; if(l.city&&l.cityAt===l.lat+","+l.lon)return l.city;
+  var out=null;
+  try{var ctl=new AbortController(), tm=setTimeout(function(){ctl.abort()},3500);
+    var j=await fetch(PHOTON+"/reverse?lang=en&lat="+l.lat+"&lon="+l.lon,{signal:ctl.signal}).then(function(x){return x.json()}); clearTimeout(tm);
+    var pr=j.features&&j.features[0]&&j.features[0].properties;
+    if(pr){var city=pr.city||pr.town||pr.village||pr.county||""; if(city){var st=PROV[pr.state]||pr.state||""; out=city+(st?", "+st:"")}}
+  }catch(e){}
+  if(!out)return cityGuess(l);
+  l.city=out; l.cityAt=l.lat+","+l.lon; save("gng-loc",l); return out;
+}
 async function makeStory(){
   var W=1080,Hh=1920,P=84, cv=document.createElement("canvas"); cv.width=W; cv.height=Hh; var c=cv.getContext("2d");
   try{await Promise.all(["400 40px Geist","600 40px Geist","500 30px 'Geist Mono'"].map(function(f){return document.fonts.load(f)}))}catch(e){}
@@ -789,7 +809,7 @@ async function makeStory(){
   else{var worst=null; for(var i=i0;i<end;i++){var ci=call(jd(i)); if(!worst||ci.r>worst.r)worst=ci} word=worst.w; lvl=worst.k}
   /* header */
   c.fillStyle="#fff"; c.font="500 30px "+M; c.fillText("GO / NO-GO  ·  DRONE WEATHER",P,250);
-  c.font="600 58px "+F; var ln=storyLayout(c,S.loc.name,W-2*P,58,"600 58px "+F,"600 58px "+F); var y=storyDraw(c,ln.slice(0,2),P,330,66,"600 58px "+F,"600 58px "+F,"#fff","#fff");
+  c.font="600 58px "+F; var place=await storyCity(), ln=storyLayout(c,place,W-2*P,58,"600 58px "+F,"600 58px "+F); var y=storyDraw(c,ln.slice(0,2),P,330,66,"600 58px "+F,"600 58px "+F,"#fff","#fff");
   c.font="500 30px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText((now?dayName(Date.now()/1000)+"  ·  "+ck(Date.now()/1000):dayName(H.time[i0])).toUpperCase(),P,y-14);
   /* big verdict word */
   y+=170; c.font="600 200px "+F; c.fillStyle=STORY_COL[lvl]||"#fff"; c.fillText(word,P-8,y);
