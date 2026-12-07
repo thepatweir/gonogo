@@ -7,7 +7,7 @@ self.addEventListener("fetch", function(e){
   var url=new URL(req.url);
   if(url.origin!==location.origin)return;
   e.respondWith(
-    fetch(req).then(function(res){
+    fetch(req,{cache:"no-cache"}).then(function(res){
       if(res&&res.ok){
         var copy=res.clone();
         caches.open("gng-shell-v1").then(function(c){c.put(req,copy)}).catch(function(){});
