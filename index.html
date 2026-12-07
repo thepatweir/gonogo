@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-07d";</script>
+<script>var APP_VER="2026-12-07e";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -446,7 +446,8 @@ var LIMITS={
   wind:{caution:40, dodgy:70, nogo:80},          /* km/h at ground level, sustained or gust, whichever is higher */
   vis:{caution:100, nogo:6},                     /* metres: under ~330 ft keep it close, under ~20 ft no-go */
   rain:{wet:0.3, hammer:5, nogo:15},             /* mm/h: 0.3+ = wet, rain spinner needed for a clean shot; 5+ = caution (hammering); 15+ = no-go */
-  icing:{maxTemp:1, rh:90, spread:2},            /* at or below +1 °C with moisture */
+  icing:{maxTemp:1, rh:90, spread:2},
+  mist:{rh:93, vis:5000, spread:1.5},            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
   strikeMinutes:30                               /* 30-30 rule: wait 30 min after last thunder */
 };
 /* ===== Buy Me a Coffee. Paste the full page link between the quotes, e.g. "https://buymeacoffee.com/yourname". Left empty, the coffee section stays hidden. ===== */
@@ -495,6 +496,13 @@ function ft(m){return Math.round(m*3.281)}
 function call(j){return j.l===0&&j.wet?{w:"WET",c:"var(--wet)",k:"wet",cls:"lw",r:.5}:{w:LV[j.l],c:LC[j.l],k:String(j.l),cls:"l"+j.l,r:j.l}}
 function flagColor(x){return x.wet?"var(--wet)":LC[x.l]}
 /* ===== the go / no-go call for one hour ===== */
+function isMist(p,code,rh,T,td,vis){
+  var M=LIMITS.mist, humid=rh!=null&&rh>=M.rh, tight=T!=null&&td!=null&&T-td<=M.spread;
+  if(DRIZZLE.indexOf(code)>=0)return true;
+  if(FOGGY.indexOf(code)>=0&&(humid||tight))return true;
+  if(p!=null&&p>=0.05&&p<LIMITS.rain.wet&&(humid||tight))return true;
+  return vis!=null&&vis<M.vis&&humid&&tight;
+}
 function judge(i,D){
   var H=(D||S.data).hourly, f=[];
   function add(l,t,key){f.push({l:l,t:t,k:key})}
@@ -516,6 +524,9 @@ function judge(i,D){
     else if(p>=LIMITS.rain.wet)f.push({l:0,t:"Wet: rain "+p.toFixed(1)+" mm/h, rain spinner on",k:"rain",wet:true});
   }
   var T=H.temperature_2m[i], rh=H.relative_humidity_2m[i], td=H.dew_point_2m[i];
+  /* misty drizzle: too light to count as rain, but it beads on the lens and fogs the FPV feed */
+  if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&isMist(p,code,rh,T,td,vis))
+    f.push({l:0,t:"Misty: fine drizzle, rain spinner on, FPV feed may fog up, don't rely on it",k:"mist",wet:true});
   if(T!=null&&T<=LIMITS.icing.maxTemp){
     var wet=(p!=null&&p>0)||(vis!=null&&vis<1000)||FOGGY.indexOf(code)>=0||DRIZZLE.indexOf(code)>=0;
     var damp=(rh!=null&&rh>=LIMITS.icing.rh)||(td!=null&&T-td<=LIMITS.icing.spread);
@@ -1173,6 +1184,11 @@ function briefing(i0,end){
     "Some fog or mist is possible "+part(H.time[fog])+", with visibility down to about "+Math.round(mv)+" m around "+ck(H.time[fog])+", which is still workable.");
   if(ice!=null)say(ice,"It's cold enough for icing "+part(H.time[ice])+", around "+r0(H.temperature_2m[ice])+"°C with moisture in the air, so treat that stretch carefully.");
   if(th!=null)say(th,"Thunderstorms are possible "+part(H.time[th])+", so watch the sky and the lightning tracker.");
+  /* misty drizzle stretches */
+  var mists=[],mr=null; for(i=i0;i<end;i++){var mj=jd(i); if(mj.f.some(function(x){return x.k==="mist"})){if(mr)mr.b=i;else{mr={a:i,b:i};mists.push(mr)}}else mr=null}
+  if(mists.length){var mH=mists.reduce(function(m,r){return m+r.b-r.a+1},0), m0=mists[0];
+    var when=mists.length===1?(m0.a===i0&&now?"right now":"from about "+ck(H.time[m0.a]))+(m0.b===end-1?" "+REST:" until about "+ck(H.time[m0.b]+3600)):"on and off for about "+mH+" hours, starting "+(m0.a===i0&&now?"now":"around "+ck(H.time[m0.a]));
+    say(m0.a,"Watch for misty drizzle "+when+". It's flyable with the rain spinner on, but don't rely on the FPV feed, it'll fog up. On the Inspire, shoot wide open.")}
   /* the windows: clean (dry and inside every limit) first, wet-but-flyable as the fallback */
   var runs=[],run=null,bw=null,rw=null;
   for(i=i0;i<end;i++){var k=call(jd(i)).k;
@@ -1410,7 +1426,7 @@ function legend(){
     h("li",{text:"Wind at ground, sustained or gust: caution "+sp(L.wind.caution)+", dodgy "+sp(L.wind.dodgy)+", no-go "+sp(L.wind.nogo)+" "+WU()+". Sheltered drops it one level."}),
     h("li",{text:"Fog: caution under "+L.vis.caution+" m (~"+ft(L.vis.caution)+" ft), no-go under "+L.vis.nogo+" m (~"+ft(L.vis.nogo)+" ft). Forecasts rarely go that low, so trust your eyes."}),
     h("li",{text:"Rain: blue WET from "+L.rain.wet+" mm/h (spinner on), caution when it's hammering at "+L.rain.hammer+" mm/h, no-go at "+L.rain.nogo+" mm/h and up."}),
-    h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, dodgy with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
+    h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, dodgy with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
     h("li",{text:"Lightning: any strike within 10 km in Environment Canada's lightning data = no-go until "+L.strikeMinutes+" min after the last one (30-30 rule). Checked every 5 min, Canada only. Thunderstorms in the forecast = caution. Tap Report lightning for anything you see or hear yourself; Undo report takes it back."})),
     h("p",{style:"margin:0",text:"Right now is live: Environment Canada radar over the site for rain (above +2°C, Canada and border areas) and 15-minute conditions for wind, temperature and fog. Wind uses whichever is higher, live or forecast. The table below it is the hourly forecast. Trends (easing, building, lifting) are notes only and never loosen a limit."}),
     h("p",{style:"margin:0",text:"Confidence: how many of 31 GFS ensemble runs land on the same call for that hour, capped by days out (98% today down to 22% at 15 days). Under 55%, or 6+ days out, you get a warning."}),
