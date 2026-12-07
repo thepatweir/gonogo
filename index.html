@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-07b";</script>
+<script>var APP_VER="2026-12-07c";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -424,6 +424,15 @@ body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(
 .cofbtn:active,.hcof:active{opacity:.7}
 .hcof{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;border:1px solid rgba(255,255,255,.2);background:#000;color:#fff;font-size:14px;font-weight:500;text-decoration:none}
 .hcof svg{color:#ffd166}
+
+/* Post the brief: Instagram story preview */
+.brief .bpost{font-family:var(--body);font-weight:600;font-size:16px;color:#fff;background:transparent;border:1px solid rgba(255,255,255,.55);border-radius:0;padding:16px;margin-top:6px}
+.story{position:fixed;inset:0;z-index:70;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom));animation:bfade .2s ease both}
+.story img{max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px);max-width:100%;aspect-ratio:9/16;object-fit:contain;box-shadow:0 10px 40px rgba(0,0,0,.6)}
+.story .sbar{display:flex;gap:8px;width:100%;max-width:420px}
+.story .sbar>*{flex:1;text-align:center;font-family:var(--body);font-weight:600;font-size:16px;padding:14px;border:1px solid #fff;text-decoration:none;color:#fff;background:transparent}
+.story .sbar .go{background:#fff;color:#000}
+.story p{margin:0;color:#c9c9c9;font-size:13px;text-align:center;max-width:420px}
 </style>
 </head>
 <body>
@@ -747,6 +756,91 @@ function share(){
   if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){toast("Copied. Paste it into your text to production")},function(){toast("Couldn't copy")});
 }
 
+
+/* ===== Post the brief: today's brief as one 1080x1920 Instagram story slide ===== */
+var STORY_COL={"0":"#3ddc84","1":"#f2b705","2":"#ff7a1a","3":"#ff4d4f",wet:"#5b9bff"};
+function storyHot(ws,k){var w=ws[k]; return /\d/.test(w)||/^(noon|midnight)\W*$/i.test(w)||(k>0&&/\d/.test(ws[k-1])&&/^(am|pm|km\/h|mm\/h|m\/s|m|ft)\W*$/i.test(w))}
+/* lay words out in lines; numbers and times get the bold face */
+function storyLayout(ctx,text,maxW,size,reg,bold){
+  var ws=text.split(/\s+/).filter(Boolean), lines=[], cur=[], x=0;
+  ctx.font=reg; var sp=ctx.measureText(" ").width;
+  ws.forEach(function(w,k){var hot=storyHot(ws,k); ctx.font=hot?bold:reg; var wd=ctx.measureText(w).width;
+    if(cur.length&&x+wd>maxW){lines.push(cur); cur=[]; x=0}
+    cur.push({w:w,hot:hot,x:x,wd:wd}); x+=wd+sp});
+  if(cur.length)lines.push(cur); return lines;
+}
+function storyDraw(ctx,lines,x0,y,lh,reg,bold,col,hotCol){
+  lines.forEach(function(L){L.forEach(function(t){ctx.font=t.hot?bold:reg; ctx.fillStyle=t.hot?hotCol:col; ctx.fillText(t.w,x0+t.x,y)}); y+=lh}); return y;
+}
+async function makeStory(){
+  var W=1080,Hh=1920,P=84, cv=document.createElement("canvas"); cv.width=W; cv.height=Hh; var c=cv.getContext("2d");
+  try{await Promise.all(["400 40px Geist","600 40px Geist","500 30px 'Geist Mono'"].map(function(f){return document.fonts.load(f)}))}catch(e){}
+  var F="Geist,'Helvetica Neue',Helvetica,Arial,sans-serif", M="'Geist Mono',Menlo,monospace";
+  var H=S.data.hourly, da=dayAhead(), now=!S.day, i0=now?nowIndex():windowRange()[0], end=now?Math.min(H.time.length,i0+16):windowRange()[1];
+  /* sky that matches the first thing the brief talks about */
+  var sc=da.lines.length?sceneOf(da.lines[0]):null, g=(sc&&sc.bg.match(/#[0-9a-f]{6}/gi))||["#0b1d2e","#25455f"];
+  var bg=c.createLinearGradient(0,0,0,Hh); bg.addColorStop(0,g[0]); bg.addColorStop(1,g[1]); c.fillStyle=bg; c.fillRect(0,0,W,Hh);
+  var sh=c.createLinearGradient(0,0,0,Hh); sh.addColorStop(0,"rgba(0,0,0,.55)"); sh.addColorStop(.45,"rgba(0,0,0,.35)"); sh.addColorStop(1,"rgba(0,0,0,.7)"); c.fillStyle=sh; c.fillRect(0,0,W,Hh);
+  if(sc&&sc.stars){c.fillStyle="rgba(255,255,255,.7)"; for(var s=0;s<90;s++){var sx=(s*397)%W, sy=(s*733)%700; c.fillRect(sx,sy,2,2)}}
+  c.textBaseline="alphabetic";
+  /* the call: right now for today, worst daylight hour on a future day */
+  var lvl, word;
+  if(now){var sl=strikeLeft(), j=judgeNow(i0), cj=call(j); word=sl?LV[3]:cj.w; lvl=sl?"3":cj.k}
+  else{var worst=null; for(var i=i0;i<end;i++){var ci=call(jd(i)); if(!worst||ci.r>worst.r)worst=ci} word=worst.w; lvl=worst.k}
+  /* header */
+  c.fillStyle="#fff"; c.font="500 30px "+M; c.fillText("GO / NO-GO  ·  DRONE WEATHER",P,250);
+  c.font="600 58px "+F; var ln=storyLayout(c,S.loc.name,W-2*P,58,"600 58px "+F,"600 58px "+F); var y=storyDraw(c,ln.slice(0,2),P,330,66,"600 58px "+F,"600 58px "+F,"#fff","#fff");
+  c.font="500 30px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText((now?dayName(Date.now()/1000)+"  ·  "+ck(Date.now()/1000):dayName(H.time[i0])).toUpperCase(),P,y-14);
+  /* big verdict word */
+  y+=170; c.font="600 200px "+F; c.fillStyle=STORY_COL[lvl]||"#fff"; c.fillText(word,P-8,y);
+  c.font="500 28px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText(now?"RIGHT NOW":"WORST DAYLIGHT HOUR",P,y+48);
+  y+=120;
+  /* headline + the brief, shrunk to fit; the windows line (last) always stays */
+  var top=y, bottom=1330, head=da.head, body=da.lines.map(function(l){return l.t}), fit=null;
+  function tryFit(hs,bs,list){
+    var hr="600 "+hs+"px "+F, hl=storyLayout(c,head,W-2*P,hs,hr,hr), h1=hl.length*hs*1.08+24;
+    var br="400 "+bs+"px "+F, bb="600 "+bs+"px "+F, paras=list.map(function(t){return storyLayout(c,t,W-2*P,bs,br,bb)}), lh=Math.round(bs*1.24);
+    var tot=h1+paras.reduce(function(a,p){return a+p.length*lh+Math.round(bs*.55)},0);
+    return tot<=bottom-top?{hs:hs,hr:hr,hl:hl,br:br,bb:bb,paras:paras,lh:lh,bs:bs}:null}
+  var list=body.slice();
+  while(!fit){for(var bs=44;bs>=34&&!fit;bs-=2)fit=tryFit(Math.round(bs*1.45),bs,list); if(!fit){if(list.length<=2){fit=tryFit(46,32,list.slice(-1))||tryFit(46,30,[]); break} list.splice(list.length-2,1)}}
+  y=top+fit.hs; y=storyDraw(c,fit.hl,P,y,Math.round(fit.hs*1.08),fit.hr,fit.hr,"#fff","#fff")+24-Math.round(fit.hs*1.08)+fit.lh;
+  fit.paras.forEach(function(pl,n){y=storyDraw(c,pl,P,y,fit.lh,fit.br,fit.bb,n?"rgba(255,255,255,.88)":"#fff","#ffd166")+Math.round(fit.bs*.55)});
+  /* hour-by-hour strip */
+  var sy=1390, n=end-i0, bw=(W-2*P)/Math.max(1,n);
+  c.font="500 26px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText(now?"NEXT "+n+" HOURS":"DAYLIGHT HOURS",P,sy-22);
+  var sun=sunFor(H.time[i0]); if(sun){c.textAlign="right"; c.fillText("SUNRISE "+hm(sun.rise).toUpperCase()+"  ·  SUNSET "+hm(sun.set).toUpperCase(),W-P,sy-22); c.textAlign="left"}
+  for(var k=0;k<n;k++){var cc=call(jd(i0+k)); c.fillStyle=STORY_COL[cc.k]||"#888"; c.fillRect(P+k*bw+2,sy,bw-4,56);
+    if(k%3===0){c.fillStyle="rgba(255,255,255,.8)"; c.font="500 24px "+M; c.fillText(hm(H.time[i0+k]),P+k*bw+2,sy+92)}}
+  var lg=[["GO","0"],["WET","wet"],["CAUTION","1"],["DODGY","2"],["NO-GO","3"]], lx=P; c.font="500 22px "+M;
+  lg.forEach(function(l){c.fillStyle=STORY_COL[l[1]]; c.fillRect(lx,sy+118,18,18); c.fillStyle="rgba(255,255,255,.8)"; c.fillText(l[0],lx+26,sy+136); lx+=c.measureText(l[0]).width+62});
+  /* numbers */
+  var ws=[],gs=0,ts=[],rain=0; for(var q=i0;q<end;q++){ws.push(H.wind_speed_10m[q]||0); gs=Math.max(gs,H.wind_gusts_10m[q]||0); ts.push(H.temperature_2m[q]); rain+=H.precipitation[q]||0}
+  var w0=sp(Math.min.apply(0,ws)), w1=sp(Math.max.apply(0,ws)), t0=Math.round(Math.min.apply(0,ts)), t1=Math.round(Math.max.apply(0,ts));
+  var facts=[["WIND",(w0===w1?w0:w0+"–"+w1)+" "+WU()],["GUSTS TO",sp(gs)+" "+WU()],["TEMP",(t0===t1?t0+"°C":t0+"° to "+t1+"°C")],["RAIN",rain<0.1?"Dry":rain.toFixed(1)+" mm"]];
+  var fw=(W-2*P)/facts.length, fy=1600;
+  facts.forEach(function(f,k){c.fillStyle="rgba(255,255,255,.65)"; c.font="500 22px "+M; c.fillText(f[0],P+k*fw,fy); c.fillStyle="#fff"; c.font="600 34px "+F; c.fillText(f[1],P+k*fw,fy+46)});
+  /* footer */
+  c.fillStyle="rgba(255,255,255,.25)"; c.fillRect(P,1690,W-2*P,2);
+  c.fillStyle="#fff"; c.font="500 28px "+M; c.fillText("thepatweir.github.io/gonogo",P,1740);
+  c.fillStyle="rgba(255,255,255,.6)"; c.font="400 22px "+M; c.fillText("Advisory only. The pilot in command makes the call.",P,1778);
+  return await new Promise(function(r){cv.toBlob(r,"image/png")});
+}
+function closeStory(){var x=document.getElementById("story"); if(x){URL.revokeObjectURL(x.dataset.url||""); x.remove()}}
+async function postBrief(){
+  if(!S.data||document.getElementById("story"))return;
+  var blob; try{blob=await makeStory()}catch(e){S.toast="Couldn't make the story ("+(e&&e.message||e)+")."; render(); setTimeout(function(){S.toast="";render()},6000); return}
+  var name="go-no-go-"+localDate(S.day||0)+".png", file=new File([blob],name,{type:"image/png"}), url=URL.createObjectURL(blob);
+  var canShare=!!(navigator.canShare&&navigator.canShare({files:[file]}));
+  var box=h("div",{id:"story",class:"story",role:"dialog","aria-modal":"true","aria-label":"Post the brief"},
+    h("img",{src:url,alt:"Instagram story version of the weather brief"}),
+    h("div",{class:"sbar"},
+      canShare?h("button",{class:"go",text:"Share to Instagram",onclick:function(){navigator.share({files:[file]}).catch(function(){})}}):null,
+      h("a",{class:canShare?null:"go",href:url,download:name,text:"Save image"}),
+      h("button",{text:"Close",onclick:closeStory})),
+    h("p",{text:canShare?"Tap Share to Instagram, pick Instagram, then Stories. Or save it and add it from your photos.":"Save the image, then add it to your story from your photos."}));
+  box.dataset.url=url; document.body.appendChild(box);
+}
 /* ===== Environment Canada radar + lightning (open data, Canada only) ===== */
 var GEO="https://geo.weather.gc.ca/geomet";
 async function layerTimes(layer){
@@ -1153,7 +1247,7 @@ function sceneOf(x){
 }
 var BR=null;
 function closeBrief(){var b=document.getElementById("brief"); if(b)b.remove(); BR=null; document.body.style.overflow=""; document.removeEventListener("keydown",briefKey)}
-function briefKey(ev){if(ev.key==="Escape")closeBrief()}
+function briefKey(ev){if(ev.key==="Escape"){if(document.getElementById("story"))closeStory(); else closeBrief()}}
 function paintBrief(sc){
   if(!BR||BR.label===sc.label)return; BR.label=sc.label;
   var nx=BR.skies[BR.on^=1], old=BR.skies[BR.on^1]; nx.style.background=sc.bg; nx.style.opacity="1"; old.style.opacity="0";
@@ -1180,6 +1274,7 @@ function openBrief(title){
       ps,
       h("p",{class:"bm",text:da.more}),
       h("p",{class:"bf",text:"Written from the forecast models, live radar and your limits. Place names are approximate; rain movement is estimated from winds aloft. Advisory only. The pilot in command makes the call."}),
+      h("button",{class:"bpost",onclick:postBrief,text:"Post the brief"}),
       h("button",{class:"bclose",onclick:closeBrief,text:"Close"})));
   var box=h("div",{id:"brief",class:"brief",role:"dialog","aria-modal":"true","aria-label":"Weather brief"},
     h("div",{class:"bbg","aria-hidden":"true"},skies,stars,fog,rain,flash,h("div",{class:"bscrim"})),sc,chip,x);
