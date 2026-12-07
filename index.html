@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-07e";</script>
+<script>var APP_VER="2026-12-07f";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -447,7 +447,7 @@ var LIMITS={
   vis:{caution:100, nogo:6},                     /* metres: under ~330 ft keep it close, under ~20 ft no-go */
   rain:{wet:0.3, hammer:5, nogo:15},             /* mm/h: 0.3+ = wet, rain spinner needed for a clean shot; 5+ = caution (hammering); 15+ = no-go */
   icing:{maxTemp:1, rh:90, spread:2},
-  mist:{rh:93, vis:5000, spread:1.5},            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
+  mist:{rh:93, vis:5000, spread:1.5, sat:95},            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
   strikeMinutes:30                               /* 30-30 rule: wait 30 min after last thunder */
 };
 /* ===== Buy Me a Coffee. Paste the full page link between the quotes, e.g. "https://buymeacoffee.com/yourname". Left empty, the coffee section stays hidden. ===== */
@@ -527,6 +527,8 @@ function judge(i,D){
   /* misty drizzle: too light to count as rain, but it beads on the lens and fogs the FPV feed */
   if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&isMist(p,code,rh,T,td,vis))
     f.push({l:0,t:"Misty: fine drizzle, rain spinner on, FPV feed may fog up, don't rely on it",k:"mist",wet:true});
+  else if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&rh!=null&&rh>=LIMITS.mist.sat&&(td==null||T==null||T-td<=1))
+    f.push({l:0,t:"Saturated air ("+r0(rh)+"% humidity): mist possible, FPV feed may fog",k:"damp"});
   if(T!=null&&T<=LIMITS.icing.maxTemp){
     var wet=(p!=null&&p>0)||(vis!=null&&vis<1000)||FOGGY.indexOf(code)>=0||DRIZZLE.indexOf(code)>=0;
     var damp=(rh!=null&&rh>=LIMITS.icing.rh)||(td!=null&&T-td<=LIMITS.icing.spread);
