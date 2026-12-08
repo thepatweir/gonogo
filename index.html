@@ -710,17 +710,34 @@ function placeFrom(f){
 }
 var searchT=null;
 function search(q){
-  S.q=q; clearTimeout(searchT); if(q.trim().length<2){S.results=[];render();return}
-  searchT=setTimeout(function(){runSearch(q)},350);
+  S.q=q; clearTimeout(searchT); if(q.trim().length<2){S.results=[];S.sstate="";render();return}
+  S.sstate="busy"; searchT=setTimeout(function(){runSearch(q)},300);
+}
+/* fetch JSON but give up after a few seconds so a slow server never leaves the search hanging */
+function getJSON(u,ms){
+  var ac=typeof AbortController!=="undefined"?new AbortController():null, t=setTimeout(function(){if(ac)ac.abort()},ms||5000);
+  return Promise.race([
+    fetch(u,ac?{signal:ac.signal}:undefined).then(function(x){if(!x.ok)throw new Error("http "+x.status); return x.json()}),
+    new Promise(function(_,rej){setTimeout(function(){rej(new Error("timeout"))},(ms||5000)+200)})
+  ]).finally(function(){clearTimeout(t)});
 }
 async function runSearch(q){
-  var out=[];
-  try{var u=PHOTON+"/api/?limit=7&lang=en&q="+encodeURIComponent(q.trim())+(S.loc?"&lat="+S.loc.lat+"&lon="+S.loc.lon:"");
-    var j=await fetch(u).then(function(x){return x.json()}); out=(j.features||[]).map(placeFrom).filter(Boolean)}catch(e){}
-  if(!out.length)try{var k=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name="+encodeURIComponent(q.trim())).then(function(x){return x.json()});
-    out=(k.results||[]).map(function(x){return {name:x.name,sub:[x.admin1,x.country_code].filter(Boolean).join(", "),lat:+x.latitude.toFixed(4),lon:+x.longitude.toFixed(4)}})}catch(e){}
-  var seen={}; out=out.filter(function(x){var key=x.name+"|"+x.sub; if(seen[key])return false; seen[key]=1; return true});
-  if(S.q===q){S.results=out; render()}
+  clearTimeout(searchT); var qq=q.trim();
+  var ph=getJSON(PHOTON+"/api/?limit=7&lang=en&q="+encodeURIComponent(qq)+(S.loc?"&lat="+S.loc.lat+"&lon="+S.loc.lon:""),4500)
+    .then(function(j){return (j.features||[]).map(placeFrom).filter(Boolean)});
+  var om=getJSON("https://geocoding-api.open-meteo.com/v1/search?count=8&language=en&name="+encodeURIComponent(qq),4500)
+    .then(function(k){return (k.results||[]).map(function(x){return {name:x.name,sub:[x.admin1,x.country_code].filter(Boolean).join(", "),lat:+x.latitude.toFixed(4),lon:+x.longitude.toFixed(4)}})});
+  var r=await Promise.allSettled([ph,om]), ok=r.some(function(x){return x.status==="fulfilled"});
+  var out=(r[0].status==="fulfilled"?r[0].value:[]).concat(r[1].status==="fulfilled"?r[1].value:[]);
+  var seen={}; out=out.filter(function(x){var key=x.name+"|"+x.sub; if(seen[key])return false; seen[key]=1; return true}).slice(0,8);
+  if(S.q===q){S.results=out; S.sstate=out.length?"":ok?"none":"fail"; render()}
+}
+function searchKey(ev){
+  if(ev.key!=="Enter")return; ev.preventDefault();
+  if(S.results.length)setLoc(S.results[0]); else if(S.q.trim().length>=2){S.sstate="busy"; render(); runSearch(S.q)}
+}
+function searchNote(){
+  return h("p",{class:"fine",text:S.sstate==="none"?"No places found. Try a town or street name.":S.sstate==="fail"?"Couldn't reach the place search. Check your connection and try again.":"Searching…"});
 }
 /* turn a GPS fix into "Near <street>, <neighbourhood>" */
 function nameGps(){
@@ -744,7 +761,7 @@ function refreshGps(){
   },function(){},{enableHighAccuracy:false,timeout:15000,maximumAge:120000});
 }
 function setLoc(l){S.splash=false; S.loc=l; save("gng-loc",l); S.recent=[l].concat(S.recent.filter(function(x){return (x.name!==l.name||x.sub!==l.sub)&&!(l.gps&&x.gps)})).slice(0,6); save("gng-recent",S.recent);
-  S.searching=false; S.q=""; S.results=[]; S.data=null; fetchAll()}
+  S.searching=false; S.q=""; S.results=[]; S.sstate=""; S.data=null; fetchAll()}
 function useGps(){
   if(!navigator.geolocation){S.err="This phone won't share its location with the page.";render();return}
   S.err="Finding you…"; render();
@@ -1449,13 +1466,13 @@ function coffeeCard(){
     coffeeLink("cofbtn","Buy me a coffee"));
 }
 function searchView(hero){
-  var input=h("input",{id:"q",type:"search",placeholder:"Enter an address or place",value:S.q,autocomplete:"off",oninput:function(ev){search(ev.target.value)}});
+  var input=h("input",{id:"q",type:"search",placeholder:"Enter an address or place",value:S.q,autocomplete:"off",enterkeyhint:"search",oninput:function(ev){search(ev.target.value)},onkeydown:searchKey});
   var list=S.results.length?S.results:(S.q?[]:S.recent);
   return h("section",{class:"panel search"},input,
     h("div",{class:"bar"},h("button",{class:"btn pri",text:"Use my location",onclick:useGps}),
       S.loc?(hero?h("button",{class:"btn",text:"Continue: "+S.loc.name,onclick:function(){S.splash=false;render();if(!S.data&&!S.loading)fetchAll()}}):h("button",{class:"btn",text:"Cancel",onclick:function(){S.searching=false;render()}})):null),
     list.length?h("div",{class:"results"},(S.q?[]:[h("small",{style:"color:var(--muted);font-weight:700",text:"RECENT"})]).concat(list.map(function(l){
-      return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}))):null);
+      return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}))):(S.q.trim().length>=2?searchNote():null));
 }
 var installPrompt=null, installHint=false;
 function isStandalone(){return (window.matchMedia&&window.matchMedia("(display-mode: standalone)").matches)||window.navigator.standalone===true}
@@ -1514,7 +1531,7 @@ window.addEventListener("appinstalled",function(){installPrompt=null;installHint
 function heroView(){
   var first=!S.heroSeen; S.heroSeen=true;
   var go=function(){S.splash=false;render();window.scrollTo(0,0);if(!S.data&&!S.loading)fetchAll()};
-  var input=h("input",{id:"q",type:"search",placeholder:"Enter an address or place","aria-label":"Enter an address or place",value:S.q,autocomplete:"off",enterkeyhint:"search",oninput:function(ev){search(ev.target.value)}});
+  var input=h("input",{id:"q",type:"search",placeholder:"Enter an address or place","aria-label":"Enter an address or place",value:S.q,autocomplete:"off",enterkeyhint:"search",oninput:function(ev){search(ev.target.value)},onkeydown:searchKey});
   var gps=h("button",{class:"gps","aria-label":"Use my location",title:"Use my location",onclick:useGps}); gps.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.6" fill="#fff"/><path d="M12 2v3.5M12 18.5V22M2 12h3.5M18.5 12H22"/></svg>';
   var cta=S.loc
     ?h("button",{class:"cta",onclick:go},h("span",null,h("small",{text:"Continue"}),S.loc.name),h("span",{class:"arr","aria-hidden":"true",text:"\u2192"}))
@@ -1532,7 +1549,7 @@ function heroView(){
       S.err?h("div",{class:"herr",role:"alert",text:S.err}):null,
       typing?null:cta,
       h("div",{class:"hrow"},input,S.loc?gps:null),
-      typing?h("div",{class:"hres"},S.results.length?S.results.map(function(l){return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}):[h("p",{class:"fine",text:"Searching…"})]):null,
+      typing?h("div",{class:"hres"},S.results.length?S.results.map(function(l){return h("button",{onclick:function(){setLoc(l)}},l.name+" ",h("small",{text:l.sub||""}))}):[searchNote()]):null,
       !typing&&rec.length?h("div",{class:"hlab",text:"Recent"}):null,
       !typing&&rec.length?h("div",{class:"hchips"},rec.map(function(l){return h("button",{onclick:function(){setLoc(l)}},l.name)})):null,
       !typing&&coffeeUrl()?coffeeLink("hcof","Buy me a coffee"):null,
