@@ -460,7 +460,7 @@ var THUNDER=[95,96,99], FOGGY=[45,48], DRIZZLE=[51,53,55,56,57,66,67];
 function load(k,d){try{var v=localStorage.getItem(k); return v==null?d:JSON.parse(v)}catch(e){return d}}
 function save(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
 var S={loc:load("gng-loc",null),recent:load("gng-recent",[]),model:load("gng-model","best_match"),shelter:load("gng-shelter",false),unit:load("gng-unit","kmh")==="ms"?"ms":"kmh",
-  strike:load("gng-strike",0),day:0,ens:null,modelNote:"",tzo:-new Date().getTimezoneOffset()*60,splash:false,data:null,mins:null,err:"",loading:false,searching:false,q:"",results:[],sel:null,toast:""};
+  strike:load("gng-strike",0),wetSeen:load("gng-wetseen",0),day:0,ens:null,modelNote:"",tzo:-new Date().getTimezoneOffset()*60,splash:false,data:null,mins:null,err:"",loading:false,searching:false,q:"",results:[],sel:null,toast:""};
 var app=document.getElementById("app");
 S.splash=!!S.loc; /* show the photo screen every time the app opens */
 var MAXDAYS=15;
@@ -548,10 +548,17 @@ function live(i){
   ["wind_speed_10m","wind_gusts_10m","wind_direction_10m","temperature_2m","relative_humidity_2m","dew_point_2m","weather_code","visibility"].forEach(function(k){L[k]=[c[k]!=null?c[k]:(H[k]?H[k][i]:null)]});
   /* wind: live readings can raise the call but never lower it below the forecast for this hour */
   ["wind_speed_10m","wind_gusts_10m"].forEach(function(k){if(H[k][i]!=null&&(L[k][0]==null||H[k][i]>L[k][0]))L[k]=[H[k][i]]});
-  var p=c.precipitation!=null?c.precipitation*4:H.precipitation[i], T=L.temperature_2m[0], byRadar=false;
-  /* the radar layer is rain only, so near freezing the forecast keeps the say (snow, freezing drizzle) */
-  if(rd&&T!=null&&T>2){p=rd.rate<0.1?0:rd.rate; byRadar=true}
-  L.precipitation=[p]; return {hourly:L,byRadar:byRadar,rd:rd};
+  var p=c.precipitation!=null?c.precipitation*4:H.precipitation[i], T=L.temperature_2m[0], byRadar=false, seen=false;
+  /* the 15-minute nowcast for the current slot counts too */
+  var M=S.mins; if(M&&M.time&&M.time.length){var n=Date.now()/1000, m0=0; while(m0<M.time.length-1&&M.time[m0+1]<=n)m0++; if(M.precipitation[m0]!=null)p=Math.max(p||0,M.precipitation[m0]*4)}
+  /* radar can only RAISE the rain call. A dry radar point never overrules a wet observation or nowcast:
+     point samples miss low-level rain, and calling it dry when it's pouring is the worse mistake. */
+  if(rd&&T!=null&&T>2&&rd.rate>=0.1&&rd.rate>=(p||0)){p=rd.rate; byRadar=true}
+  /* the wider radar picture: rain right over the site counts even if the point sample missed it */
+  if(T!=null&&T>2&&siteWetArea()&&(p||0)<LIMITS.rain.wet){p=LIMITS.rain.wet; byRadar=true}
+  /* the pilot's own eyes beat every model: a "Raining here" report holds for 30 min */
+  if(wetSeenLeft()>0&&(p||0)<1){p=1; seen=true; byRadar=false}
+  L.precipitation=[p]; return {hourly:L,byRadar:byRadar,rd:rd,seen:seen};
 }
 /* -1 easing, 0 steady, 1 building. Notes only: a trend never loosens a limit. */
 function trend(i,lv){
@@ -579,7 +586,8 @@ function judgeNow(i){
   var lv=live(i), j=judge(0,{hourly:lv.hourly}), tr=trend(i,lv);
   j.f.forEach(function(x){
     if(x.k==="wind"&&tr.wind)x.t+=tr.wind>0?", building":", easing";
-    if(x.k==="rain"&&(lv.byRadar||tr.rain))x.t=x.t.replace(" mm/h"," mm/h"+(lv.byRadar?" on radar":"")+(tr.rain?(tr.rain>0?", building":", easing"):""));
+    if(x.k==="rain"&&lv.seen)x.t="Wet: you reported rain on location, rain spinner on";
+    else if(x.k==="rain"&&(lv.byRadar||tr.rain))x.t=x.t.replace(" mm/h"," mm/h"+(lv.byRadar?" on radar":"")+(tr.rain?(tr.rain>0?", building":", easing"):""));
     if(x.k==="vis"&&tr.vis<0)x.t+=", lifting"});
   j.live=lv; j.tr=tr; return j;
 }
@@ -600,9 +608,9 @@ function rainLine(){
   while(i0<T.length-1&&T[i0+1]<=n)i0++;
   function mins(t){return Math.max(0,Math.round((t-n)/60/5)*5)}
   var rd=freshRadar(), cT=S.cur&&S.cur.temperature_2m!=null?S.cur.temperature_2m:S.data.hourly.temperature_2m[nowIndex()];
+  if(wetSeenLeft()>0)return "Raining now (your report)";
   if(rd&&cT!=null&&cT>2){
     if(rd.rate>=0.1&&!wet(P[i0]))return "Raining now on radar, "+rd.rate.toFixed(1)+" mm/h"+(rd.prev!=null&&rd.rate>=0.3&&rd.rate>=rd.prev*1.5?", building":rd.prev>=0.2&&rd.rate<=rd.prev*0.6?", easing":"");
-    if(rd.rate<0.1&&wet(P[i0]))return "Dry on radar right now · showers around for the next "+(function(){for(var k=i0+1;k<T.length;k++)if(!wet(P[k]))return mins(T[k])+" min"; return Math.round((T[T.length-1]-n)/3600)+" h"})();
   }
   if(wet(P[i0])){for(i=i0+1;i<T.length;i++)if(!wet(P[i]))return "Raining now · dry in about "+mins(T[i])+" min"; return "Raining now · no break in the next "+Math.round((T[T.length-1]-n)/3600)+" h"}
   for(i=i0+1;i<T.length;i++)if(wet(P[i]))return "Rain in about "+mins(T[i])+" min";
@@ -1136,7 +1144,7 @@ function briefing(i0,end){
     var w0=wv(i0), dir=WDIR[compass(lv.hourly.wind_direction_10m[0])]||"", p0=pr(i0), tr=trend(i0,lv);
     var windBit=w0<25?"light winds":"a "+(w0<C?"brisk":w0<LIMITS.wind.dodgy?"blustery":"strong")+(dir?" "+dir:"")+" wind gusting to "+sp(w0)+" "+WU(), v0=vz(i0), foggy=v0!=null&&v0<1000;
     say(i0,"As of "+ck(Date.now()/1000)+": "+(p0<LIMITS.rain.wet?(foggy?"It's foggy on location, with visibility around "+Math.round(v0)+" m":"It's dry on location"+(sky?" under "+sky:"")):
-      (p0<1?"Light showers are passing over the site":p0<LIMITS.rain.hammer?"It's raining on location, about "+mm(p0):"Heavy rain is coming down on location, about "+mm(p0))+
+      (lv.seen?"You're reporting rain on location, so the call treats it as wet":p0<1?"Light showers are passing over the site":p0<LIMITS.rain.hammer?"It's raining on location, about "+mm(p0):"Heavy rain is coming down on location, about "+mm(p0))+
       (lv.byRadar&&tr.rain?(tr.rain>0?" and building on the radar":" and easing on the radar"):""))+(foggy&&p0<LIMITS.rain.wet?" and ":", with ")+windBit+".");
     if(foggy){var lift=-1, need=v0<LIMITS.vis.caution?LIMITS.vis.caution:1000; for(i=i0+1;i<end;i++){var vv=vz(i); if(vv!=null&&vv>=need){lift=i;break}}
       say(i0,(v0<LIMITS.vis.caution?"Fog is the limiting factor right now, so keep the drone close. ":"")+(lift>=0?"It should thin out by about "+ck(H.time[lift])+".":"The fog looks set to hang around "+REST+"."))}
@@ -1576,6 +1584,7 @@ function render(){
       h("div",{class:"seg",role:"group","aria-label":"Wind speed units"},[["kmh","km/h"],["ms","m/s"]].map(function(u){return h("button",{"aria-pressed":String(S.unit===u[0]),text:u[1],onclick:function(){S.unit=u[0];save("gng-unit",u[0]);render()}})})),
       h("label",{class:"toggle",for:"shelter"},h("input",{id:"shelter",type:"checkbox",checked:S.shelter,onchange:function(ev){S.shelter=ev.target.checked;save("gng-shelter",S.shelter);render()}}),"Sheltered site")));
     out.push(h("div",{class:"bar"},h("button",{class:"btn pri",text:"Share the call",onclick:share}),h("button",{class:"btn bolt",text:"Report lightning",onclick:function(){strike(); toast("Lightning reported. Grounded for "+LIMITS.strikeMinutes+" min. Tap Undo report if that was a mistake.")}}),
+      !S.day?h("button",{class:"btn",text:wetSeenLeft()?"It's stopped raining":"Raining here",onclick:wetSeenLeft()?clearWet:reportWet}):null,
       h("button",{class:"btn",text:S.loading?"Refreshing…":"Refresh",disabled:S.loading,onclick:fetchAll})));
     out.push(table()); var cc=coffeeCard(); if(cc)out.push(cc); out.push(legend());
   }
@@ -1587,6 +1596,14 @@ function render(){
   if(fid){var el=document.getElementById(fid); if(el){el.focus(); try{if(ss!=null)el.setSelectionRange(ss,ss)}catch(e){}}}
 }
 function strike(){S.strike=Date.now(); save("gng-strike",S.strike); render()}
+function wetSeenLeft(){var l=(S.wetSeen||0)+30*60000-Date.now(); return l>0?l:0}
+function reportWet(){S.wetSeen=Date.now(); save("gng-wetseen",S.wetSeen); render(); toast("Got it, rain on location. The call treats it as wet for 30 min.")}
+function clearWet(){S.wetSeen=0; save("gng-wetseen",0); render()}
+/* is any radar rain sitting right over the site (site pixel or its neighbours) in the latest area picture? */
+function siteWetArea(){
+  var A=S.area; if(!A||!S.loc||A.key!==S.loc.lat+","+S.loc.lon||Date.now()-A.at>20*60000)return false;
+  var W=A.W, c=Math.floor(W/2); for(var y=c-1;y<=c;y++)for(var x=c-1;x<=c;x++)if(A.grid[y*W+x])return true; return false;
+}
 
 fromInstagram();
 maybeAutoIgHint();
