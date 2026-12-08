@@ -262,6 +262,7 @@ td.cg{color:#0d5c2a}td.cy{color:#8a6100}td.cr{color:#b3121c;font-weight:700}
 .radar small{color:var(--muted);font-size:12px}
 .leaflet-control-attribution{font-size:10px}
 @media (max-width:420px){.vword{font-size:46px}}
+.vword.long,.verdict.compact .vword.long{font-size:clamp(30px,9.5vw,44px)!important;line-height:1}
 
 /* ===== Theme: stark. Black, white, hairlines, square corners, one sans and one mono. Colour only where the weather earns it. ===== */
 :root{
@@ -443,7 +444,7 @@ body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(
 "use strict";
 /* ===== Patrick's limits. Change numbers here. ===== */
 var LIMITS={
-  wind:{caution:40, dodgy:70, nogo:80},          /* km/h at ground level, sustained or gust, whichever is higher */
+  wind:{caution:25, dodgy:35, nogo:60},          /* km/h (dodgy = EXTREME CAUTION level) at ground level, sustained or gust, whichever is higher */
   vis:{caution:100, nogo:6},                     /* metres: under ~330 ft keep it close, under ~20 ft no-go */
   rain:{wet:0.3, hammer:5, nogo:15},             /* mm/h: 0.3+ = wet, rain spinner needed for a clean shot; 5+ = caution (hammering); 15+ = no-go */
   icing:{maxTemp:1, rh:90, spread:2},
@@ -453,7 +454,7 @@ var LIMITS={
 /* ===== Buy Me a Coffee. Paste the full page link between the quotes, e.g. "https://buymeacoffee.com/yourname". Left empty, the coffee section stays hidden. ===== */
 var COFFEE_URL="https://buymeacoffee.com/thepatweir";
 var MODELS=[["best_match","Best"],["ncep_hrrr_conus","HRRR 3 km"],["gem_hrdps_continental","HRDPS 2.5 km"],["gfs_seamless","GFS"]];
-var LV=["GO","CAUTION","DODGY","NO-GO"], LC=["var(--go)","var(--cau)","var(--dod)","var(--no)"];
+var LV=["GO","CAUTION","EXTREME CAUTION","NO-GO"], LC=["var(--go)","var(--cau)","var(--dod)","var(--no)"];
 var THUNDER=[95,96,99], FOGGY=[45,48], DRIZZLE=[51,53,55,56,57,66,67];
 
 function load(k,d){try{var v=localStorage.getItem(k); return v==null?d:JSON.parse(v)}catch(e){return d}}
@@ -510,7 +511,7 @@ function judge(i,D){
   if(ws!=null||wg!=null){
     var wl=w>=LIMITS.wind.nogo?3:w>=LIMITS.wind.dodgy?2:w>=LIMITS.wind.caution?1:0;
     if(wl&&S.shelter){wl--; }
-    if(wl)add(wl,(wg!=null&&wg>=(ws||0)?"Gusts "+sp(wg):"Wind "+sp(ws))+" "+WU()+(S.shelter?" (sheltered)":"")+(wl===1?", shots less stable":wl===2?", getting dodgy":", no-go"),"wind");
+    if(wl)add(wl,(wg!=null&&wg>=(ws||0)?"Gusts "+sp(wg):"Wind "+sp(ws))+" "+WU()+(S.shelter?" (sheltered)":"")+(wl===1?", shots less stable":wl===2?", extreme caution":", no-go"),"wind");
   }
   var vis=H.visibility?H.visibility[i]:null;
   if(vis!=null){
@@ -845,7 +846,7 @@ async function makeStory(){
   var sun=sunFor(H.time[i0]); if(sun){c.textAlign="right"; c.fillText("SUNRISE "+hm(sun.rise).toUpperCase()+"  ·  SUNSET "+hm(sun.set).toUpperCase(),W-P,sy-22); c.textAlign="left"}
   for(var k=0;k<n;k++){var cc=call(jd(i0+k)); c.fillStyle=STORY_COL[cc.k]||"#888"; c.fillRect(P+k*bw+2,sy,bw-4,56);
     if(k%3===0){c.fillStyle="rgba(255,255,255,.8)"; c.font="500 24px "+M; c.fillText(hm(H.time[i0+k]),P+k*bw+2,sy+92)}}
-  var lg=[["GO","0"],["WET","wet"],["CAUTION","1"],["DODGY","2"],["NO-GO","3"]], lx=P; c.font="500 22px "+M;
+  var lg=[["GO","0"],["WET","wet"],["CAUTION","1"],["EXTREME CAUTION","2"],["NO-GO","3"]], lx=P; c.font="500 22px "+M;
   lg.forEach(function(l){c.fillStyle=STORY_COL[l[1]]; c.fillRect(lx,sy+118,18,18); c.fillStyle="rgba(255,255,255,.8)"; c.fillText(l[0],lx+26,sy+136); lx+=c.measureText(l[0]).width+62});
   /* numbers */
   var ws=[],gs=0,ts=[],rain=0; for(var q=i0;q<end;q++){ws.push(H.wind_speed_10m[q]||0); gs=Math.max(gs,H.wind_gusts_10m[q]||0); ts.push(H.temperature_2m[q]); rain+=H.precipitation[q]||0}
@@ -1171,7 +1172,7 @@ function briefing(i0,end){
   for(i=i0;i<end;i++){var w=wv(i); if(w>pkW){pkW=w;pkI=i} if(first<0&&w>=C)first=i}
   if(first>=0)for(i=pkI+1;i<end;i++)if(wv(i)<C){after=i;break}
   var pdir=WDIR[compass(H.wind_direction_10m[pkI])]||"";
-  var sev=pkW>=LIMITS.wind.nogo?", which is a hard no-go":pkW>=LIMITS.wind.dodgy?", which is dodgy":", so shots get less stable";
+  var sev=pkW>=LIMITS.wind.nogo?", which is a hard no-go":pkW>=LIMITS.wind.dodgy?", which calls for extreme caution":", so shots get less stable";
   if(pkW<25)say(pkI,"Winds stay light "+all()+".");
   else if(pkW<C)say(pkI,"Expect a "+(pdir?pdir+" ":"")+"breeze, gusting up to "+sp(pkW)+" "+WU()+" "+part(H.time[pkI])+", but nothing over your limits.");
   else if(pkI===i0)say(pkI,(now?"It's already gusty":"It's gusty from the start")+", near "+sp(pkW)+" "+WU()+""+sev+(after>=0?", and it doesn't ease below "+sp(C)+" until about "+ck(H.time[after])+".":", and it stays above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
@@ -1214,7 +1215,7 @@ function briefing(i0,end){
 /* ===== plain-English look at the next 16 hours ===== */
 function dayAhead(){
   var H=S.data.hourly, i0=S.day?0:nowIndex(), end=S.day?H.time.length:Math.min(H.time.length,i0+16), blocks=[], cur=null, worst=0, hrsBad=0;
-  var WORD={"0":"good to fly","wet":"wet but flyable","1":"caution","2":"dodgy","3":"no-go"};
+  var WORD={"0":"good to fly","wet":"wet but flyable","1":"caution","2":"extreme caution","3":"no-go"};
   for(var i=i0;i<end;i++){
     var j=jd(i), c=call(j); worst=Math.max(worst,j.l); if(j.l>=2)hrsBad++;
     if(cur&&cur.k===c.k){cur.to=i}else{cur={k:c.k,from:i,to:i,flags:[]}; blocks.push(cur)}
@@ -1335,7 +1336,7 @@ function futureCard(){
   var best=null,run=null; for(i=w[0];i<w[1];i++){var ok=judge(i).l===0; if(ok){if(!run)run={a:i,b:i}; else run.b=i; if(!best||run.b-run.a>best.b-best.a)best={a:run.a,b:run.b}}else run=null}
   var sun=sunFor(H.time[0]), gs=[],ts=[]; for(i=0;i<H.time.length;i++){if(H.wind_gusts_10m[i]!=null)gs.push(H.wind_gusts_10m[i]); if(H.temperature_2m[i]!=null)ts.push(H.temperature_2m[i])}
   var card=h("section",{class:"panel verdict","aria-live":"polite"}); card.style.setProperty("--c",worst.c);
-  card.appendChild(h("div",{class:"vrow"},h("span",{class:"vword",text:worst.w}),h("span",{class:"vwhen",text:dayName(H.time[0])+(sun?" · daylight "+hm(sun.rise)+"–"+hm(sun.set):"")})));
+  card.appendChild(h("div",{class:"vrow"},h("span",{class:"vword"+(worst.w.length>9?" long":""),text:worst.w}),h("span",{class:"vwhen",text:dayName(H.time[0])+(sun?" · daylight "+hm(sun.rise)+"–"+hm(sun.set):"")})));
   if(reasons.length)card.appendChild(h("ul",{class:"reasons"},reasons.map(function(x){var li=h("li",{text:x.t+" around "+hm(x.at)}); li.style.setProperty("--rc",flagColor(x)); return li})));
   else card.appendChild(h("p",{class:"next",text:"Nothing over your limits in daylight."}));
   card.appendChild(h("div",{class:"facts"},
@@ -1367,7 +1368,7 @@ function verdictCard(){
   var sun=sunFor(H.time[i]), rl=rainLine(), card=h("section",{class:"panel verdict","aria-live":"polite"});
   var word=lvl===3&&sl&&S.sel==null?LV[3]:cj.w, col=lvl===3&&sl&&S.sel==null?LC[3]:cj.c;
   card.style.setProperty("--c",col);
-  card.appendChild(h("div",{class:"vrow"},h("span",{class:"vword",text:word}),
+  card.appendChild(h("div",{class:"vrow"},h("span",{class:"vword"+(word.length>9?" long":""),text:word}),
     h("span",{class:"vwhen",text:S.sel==null?"Right now · "+hm(H.time[i]):dayName(H.time[i]).split(",")[0]+" "+hmLong(H.time[i])})));
   if(reasons.length)card.appendChild(h("ul",{class:"reasons"},reasons.map(function(x){var li=h("li",{text:x.t}); li.style.setProperty("--rc",flagColor(x)); return li})));
   else card.appendChild(h("p",{class:"next",text:"Nothing over your limits."}));
@@ -1425,10 +1426,10 @@ function table(){
 function legend(){
   var L=LIMITS;
   return h("section",{class:"panel legend"},h("h2",{text:"Your limits"}),h("ul",null,
-    h("li",{text:"Wind at ground, sustained or gust: caution "+sp(L.wind.caution)+", dodgy "+sp(L.wind.dodgy)+", no-go "+sp(L.wind.nogo)+" "+WU()+". Sheltered drops it one level."}),
+    h("li",{text:"Wind at ground, sustained or gust: caution "+sp(L.wind.caution)+", extreme caution "+sp(L.wind.dodgy)+", no-go "+sp(L.wind.nogo)+" "+WU()+". Sheltered drops it one level."}),
     h("li",{text:"Fog: caution under "+L.vis.caution+" m (~"+ft(L.vis.caution)+" ft), no-go under "+L.vis.nogo+" m (~"+ft(L.vis.nogo)+" ft). Forecasts rarely go that low, so trust your eyes."}),
     h("li",{text:"Rain: blue WET from "+L.rain.wet+" mm/h (spinner on), caution when it's hammering at "+L.rain.hammer+" mm/h, no-go at "+L.rain.nogo+" mm/h and up."}),
-    h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, dodgy with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
+    h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, extreme caution with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
     h("li",{text:"Lightning: any strike within 10 km in Environment Canada's lightning data = no-go until "+L.strikeMinutes+" min after the last one (30-30 rule). Checked every 5 min, Canada only. Thunderstorms in the forecast = caution. Tap Report lightning for anything you see or hear yourself; Undo report takes it back."})),
     h("p",{style:"margin:0",text:"Right now is live: Environment Canada radar over the site for rain (above +2°C, Canada and border areas) and 15-minute conditions for wind, temperature and fog. Wind uses whichever is higher, live or forecast. The table below it is the hourly forecast. Trends (easing, building, lifting) are notes only and never loosen a limit."}),
     h("p",{style:"margin:0",text:"Confidence: how many of 31 GFS ensemble runs land on the same call for that hour, capped by days out (98% today down to 22% at 15 days). Under 55%, or 6+ days out, you get a warning."}),
