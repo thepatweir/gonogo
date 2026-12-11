@@ -434,6 +434,38 @@ body.landing::after{background:linear-gradient(to bottom,rgba(0,0,0,.72) 0,rgba(
 .story .sbar>*{flex:1;text-align:center;font-family:var(--body);font-weight:600;font-size:16px;padding:14px;border:1px solid #fff;text-decoration:none;color:#fff;background:transparent}
 .story .sbar .go{background:#fff;color:#000}
 .story p{margin:0;color:#c9c9c9;font-size:13px;text-align:center;max-width:420px}
+
+/* ===== Why this call: tap a call in the hourly table ===== */
+td.v{cursor:pointer;-webkit-tap-highlight-color:transparent}
+.whyhint{margin:0;padding:10px 12px;font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line)}
+.why{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.5);animation:bfade .18s ease both;border-radius:0!important}
+tr.whyon td{outline:2px solid #fff;outline-offset:-2px}
+.why .wsheet{position:absolute;left:8px;right:8px;top:8px;max-width:640px;margin:0 auto;max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;background:#0c0c0c;border:1px solid #444;box-shadow:0 12px 40px rgba(0,0,0,.8);padding:14px;display:flex;flex-direction:column;gap:10px;animation:whyup .22s ease both}
+@keyframes whyup{from{transform:translateY(8px);opacity:0}to{transform:none;opacity:1}}
+.why .wtop{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.why .wk{font-family:var(--mono);font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+.why .ww{font-family:var(--display);font-weight:500;font-size:30px;line-height:1;letter-spacing:-.04em;color:var(--c);margin-top:6px}
+.why .ww.long{font-size:clamp(22px,7vw,28px)}
+.why .wx{flex:none;width:44px;height:44px;border:1px solid #333;background:#000;color:#fff;font-size:18px;line-height:1}
+.why .wsum{margin:0;font-size:16px;line-height:1.35}
+.why .wok{margin:0;font-size:14px;line-height:1.4;color:#b5b5b5}
+.why .wok b{color:#fff;font-weight:500}
+.why .wpin{align-self:flex-start;background:none;border:0;padding:6px 0;color:#fff;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase;text-decoration:underline;text-underline-offset:4px;min-height:36px}
+.why h3{margin:4px 0 -6px;font-family:var(--mono);font-weight:500;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.why .wf{background:#141414;padding:10px 12px 10px 15px;position:relative;display:flex;flex-direction:column;gap:4px}
+.why .wf::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--fc);border-radius:0!important}
+.why .wf .wn{display:flex;justify-content:space-between;gap:10px;font-family:var(--mono);font-size:11px;letter-spacing:.12em;text-transform:uppercase}
+.why .wf .wn b{font-weight:500;color:var(--fc)}
+.why .wf .wr{font-size:16px;font-weight:500;letter-spacing:-.01em}
+.why .wf .wy{font-size:14px;color:#b5b5b5;line-height:1.4}
+.why ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.why ul li{font-size:14px;line-height:1.4;color:#b5b5b5;padding-left:16px;position:relative}
+.why ul li::before{content:"";position:absolute;left:0;top:7px;width:6px;height:6px;border-radius:50%!important;background:var(--go)}
+.why ul li b{color:#fff;font-weight:500}
+.why .wm{margin:0;font-size:12.5px;color:var(--muted);line-height:1.45}
+.why .wbar{display:flex;gap:8px}
+.why .wbar .btn{flex:1}
+@media (prefers-reduced-motion:reduce){.why,.why .wsheet{animation:none}}
 </style>
 </head>
 <body>
@@ -1420,6 +1452,106 @@ function verdictCard(){
   if(S.sel!=null)card.appendChild(h("div",{class:"bar"},h("button",{class:"btn",text:"Back to now",onclick:function(){S.sel=null;render()}})));
   return card;
 }
+/* ===== Why this call: every check behind one hour's call, in plain words ===== */
+function listAnd(a){return a.length<2?a.join(""):a.slice(0,-1).join(", ")+" and "+a[a.length-1]}
+function whyData(idx){
+  var H=S.data.hourly, isNow=!S.day&&idx===nowIndex(), j=jd(idx), V=isNow?j.live.hourly:null, L=LIMITS, U=" "+WU(), items=[];
+  function val(k){return V?V[k][0]:(H[k]?H[k][idx]:null)}
+  function flag(k){return j.f.find(function(x){return x.k===k})}
+  function put(k,name,l,read,why,x){var o={k:k,name:name,l:l,read:read,why:why}; if(x)for(var q in x)o[q]=x[q]; items.push(o)}
+  /* lightning grounding only applies to right now */
+  var sl=isNow?strikeLeft():0;
+  if(sl){var si=strikeInfo(); put("bolt","Lightning",3,(si.auto?"Strike detected within 10 km at ":"You reported lightning at ")+hmLong(si.at/1000),
+    "30-30 rule: grounded until "+L.strikeMinutes+" min after the last strike. "+Math.ceil(sl/60000)+" min to go, and the clock resets on the next one.",{word:"lightning"})}
+  /* wind */
+  var ws=val("wind_speed_10m"), wg=val("wind_gusts_10m"), w=Math.max(ws||0,wg||0), dir=compass(val("wind_direction_10m"));
+  if(ws!=null||wg!=null){
+    var raw=w>=L.wind.nogo?3:w>=L.wind.dodgy?2:w>=L.wind.caution?1:0, wl=raw&&S.shelter?raw-1:raw;
+    var wy=raw===0?"Under the "+sp(L.wind.caution)+U+" caution line. The higher of wind or gust is the number that counts.":
+      raw===1?"Over the "+sp(L.wind.caution)+U+" caution line, so shots get less stable. Extreme caution starts at "+sp(L.wind.dodgy)+".":
+      raw===2?"Over the "+sp(L.wind.dodgy)+U+" extreme caution line. No-go at "+sp(L.wind.nogo)+".":
+      "At or over the "+sp(L.wind.nogo)+U+" no-go line.";
+    if(raw&&S.shelter)wy+=" Sheltered site is on, so this counts one level lower than the raw number.";
+    if(isNow&&j.tr.wind)wy+=j.tr.wind>0?" Gusts are building over the next 2 hours.":" Gusts are easing over the next 2 hours.";
+    put("wind","Wind",wl||-1,"Wind "+sp(ws)+", gusts "+sp(wg)+U+(dir?" from the "+dir:""),wy,{word:w===wg&&wg!=null?"gusts":"wind"});
+  }
+  /* rain */
+  var p=val("precipitation");
+  if(p!=null){
+    var src=isNow&&j.live.seen?" You reported rain on location, so it's treated as wet for 30 min.":isNow&&j.live.byRadar?" Rate taken from live radar rather than the model.":"";
+    if(isNow&&j.tr.rain)src+=j.tr.rain>0?" It's building.":" It's easing.";
+    var rr="Rain "+p.toFixed(1)+" mm/h";
+    if(p>=L.rain.nogo)put("rain","Rain",3,rr,"At or over the "+L.rain.nogo+" mm/h no-go line. That's torrential."+src,{word:"torrential rain"});
+    else if(p>=L.rain.hammer)put("rain","Rain",1,rr,"Over the "+L.rain.hammer+" mm/h caution line: it's hammering. No-go at "+L.rain.nogo+"."+src,{word:"heavy rain"});
+    else if(p>=L.rain.wet)put("rain","Rain",0,rr,"Over the "+L.rain.wet+" mm/h wet line. Still flyable, but you need the rain spinner for a clean shot. Caution starts at "+L.rain.hammer+"."+src,{wet:true,word:"rain"});
+    else put("rain","Rain",-1,rr,"Under the "+L.rain.wet+" mm/h wet line.");
+  }
+  /* fog */
+  var vis=val("visibility");
+  if(vis==null)put("vis","Fog",-2,"No visibility forecast","This model doesn't forecast visibility, so fog isn't checked. Switch to Best or HRRR for fog.");
+  else{
+    var vr="Visibility "+(vis>=10000?"10 km or better":vis>=1000?(vis/1000).toFixed(1)+" km":Math.round(vis)+" m ("+ft(vis)+" ft)");
+    if(vis<L.vis.nogo)put("vis","Fog",3,vr,"Under the "+L.vis.nogo+" m ("+ft(L.vis.nogo)+" ft) no-go line. You can't keep eyes on the aircraft.",{word:"fog"});
+    else if(vis<L.vis.caution)put("vis","Fog",1,vr,"Under the "+L.vis.caution+" m ("+ft(L.vis.caution)+" ft) caution line: line of sight only, keep it close. No-go under "+L.vis.nogo+" m."+(isNow&&j.tr.vis<0?" It's lifting.":""),{word:"fog"});
+    else put("vis","Fog",-1,vr,"Above the "+L.vis.caution+" m caution line."+(isNow&&j.tr.vis>0?" Fog is closing in over the next few hours.":""));
+  }
+  /* icing */
+  var T=val("temperature_2m"), rh=val("relative_humidity_2m"), td=val("dew_point_2m"), fi=flag("ice");
+  if(T!=null){
+    var ir=r0(T)+"°C, humidity "+r0(rh)+"%"+(td!=null?", dew point "+r0(td)+"°C":"");
+    if(fi&&fi.l===3)put("ice","Icing",3,ir,"At or below +"+L.icing.maxTemp+"°C with fog or precipitation. Ice can build on the props, so that's a no-go.",{word:"icing"});
+    else if(fi)put("ice","Icing",2,ir,"At or below +"+L.icing.maxTemp+"°C with damp air (humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°). Icing is possible. It becomes a no-go if fog or precipitation shows up.",{word:"possible icing"});
+    else if(T>L.icing.maxTemp)put("ice","Icing",-1,ir,"Above the +"+L.icing.maxTemp+"°C icing line.");
+    else put("ice","Icing",-1,ir,"Cold enough, but the air is dry, so no icing flag.");
+  }
+  /* mist and saturated air */
+  var hr=rh!=null?"Humidity "+r0(rh)+"%"+(T!=null&&td!=null?", dew point "+(T-td).toFixed(1)+"° below the temperature":""):"Drizzle in the forecast";
+  if(flag("mist"))put("mist","Mist",0,hr,"Fine drizzle or wet mist, too light to count as rain. Rain spinner on, and the FPV feed may fog up, so don't rely on it.",{wet:true,word:"mist"});
+  else if(flag("damp"))put("damp","Damp air",0,hr,"The air is saturated, so mist is possible and the FPV feed may fog. Worth knowing, but it doesn't change the call.",{note:true});
+  /* thunder */
+  var code=val("weather_code");
+  if(THUNDER.indexOf(code)>=0)put("storm","Thunderstorms",1,"Thunderstorms in the forecast this hour","Caution on the forecast alone. A strike within 10 km grounds you for "+L.strikeMinutes+" min, so watch the sky.",{word:"thunderstorms"});
+  else put("storm","Thunderstorms",-1,"None in the forecast","A detected strike within 10 km would still ground you.");
+  var lvl=sl?3:j.l, c=sl?{w:LV[3],c:LC[3]}:call(j);
+  var hot=items.filter(function(x){return x.l>=1||x.wet||x.note}).sort(function(a,b){return (b.l+(b.wet?.5:0))-(a.l+(a.wet?.5:0))});
+  var ok=items.filter(function(x){return hot.indexOf(x)<0});
+  var top=hot.filter(function(x){return x.l===lvl&&x.l>=1}), rest=hot.filter(function(x){return top.indexOf(x)<0&&!x.note}), sum;
+  if(lvl>=1)sum="This hour is "+c.w+" because of "+listAnd(top.map(function(x){return x.word}))+"."+(rest.length?" Also flagged: "+listAnd(rest.map(function(x){return x.word}))+".":"")+(hot.length>1?" The worst flag sets the call.":"");
+  else if(j.wet)sum="Nothing is over a limit, but "+listAnd(hot.filter(function(x){return x.wet}).map(function(x){return x.word}))+" means rain spinner on. That's why it reads WET instead of GO.";
+  else sum="Nothing is over your limits this hour.";
+  return {word:c.w,color:c.c,sum:sum,hot:hot,ok:ok,isNow:isNow,conf:hourConf(idx),t:H.time[idx],trend:isNow?j.tr.bits:[]};
+}
+function closeWhy(){var x=document.getElementById("why"); if(x)x.remove(); var r=document.querySelector("tr.whyon"); if(r)r.classList.remove("whyon"); document.removeEventListener("keydown",whyKey); if(!document.getElementById("brief"))document.body.style.overflow=""}
+function whyKey(ev){if(ev.key==="Escape")closeWhy()}
+function openWhy(idx,row){
+  if(!S.data)return; closeWhy();
+  var d=whyData(idx), H=S.data.hourly;
+  function tag(x){return x.note?"Note":x.wet&&x.l===0?"Wet":LV[x.l]}
+  function col(x){return x.note?"var(--muted)":x.wet&&x.l===0?"var(--wet)":LC[x.l]}
+  var x=h("button",{class:"wx","aria-label":"Close",onclick:closeWhy,text:"✕"});
+  var clear=d.ok.filter(function(f){return f.l!==-2}), skip=d.ok.filter(function(f){return f.l===-2});
+  var foot=(d.trend.length?"Trend: "+d.trend.join(" · ")+". ":"")+(d.conf!=null?"Confidence "+d.conf+"%, from how much 31 forecast runs agree. ":"")+(d.isNow?"Uses live conditions and radar on top of the forecast.":"");
+  var ww=h("div",{class:"ww"+(d.word.length>9?" long":""),text:d.word}); ww.style.setProperty("--c",d.color);
+  var sheet=h("div",{class:"wsheet",onclick:function(ev){ev.stopPropagation()}},
+    h("div",{class:"wtop"},h("div",null,h("div",{class:"wk",text:"Why this call · "+(d.isNow?"Right now":dayName(d.t).split(",")[0]+" "+hmLong(d.t))}),ww),x),
+    h("p",{class:"wsum",text:d.sum}),
+    d.hot.map(function(f){var el=h("div",{class:"wf"},h("div",{class:"wn"},h("span",{text:f.name}),h("b",{text:tag(f)})),h("div",{class:"wr",text:f.read}),h("div",{class:"wy",text:f.why})); el.style.setProperty("--fc",col(f)); return el}),
+    clear.length?h("p",{class:"wok"},h("b",{text:"Checked and clear: "}),listAnd(clear.map(function(f){return f.name.toLowerCase()}))+"."+(skip.length?" "+skip[0].why:"")):(skip.length?h("p",{class:"wok",text:skip[0].why}):null),
+    foot?h("p",{class:"wm",text:foot}):null,
+    S.sel===idx||d.isNow?null:h("button",{class:"wpin",text:"Pin this hour up top ↑",onclick:function(){closeWhy(); S.sel=idx; render(); window.scrollTo({top:0,behavior:"smooth"})}}));
+  var box=h("div",{id:"why",class:"why",role:"dialog","aria-modal":"true","aria-label":"Why this call",onclick:closeWhy},sheet);
+  document.body.appendChild(box); document.body.style.overflow="hidden"; document.addEventListener("keydown",whyKey);
+  /* pop up right at the tapped hour: just under the row, or just above it when there's no room below */
+  var vh=window.innerHeight, sh=sheet.offsetHeight, top=Math.max(8,Math.round((vh-sh)/2));
+  if(row&&row.getBoundingClientRect){var r=row.getBoundingClientRect(); row.classList.add("whyon");
+    var below=vh-8-(r.bottom+6), above=r.top-6-8;
+    if(sh<=below)top=r.bottom+6; else if(sh<=above)top=r.top-6-sh;
+    else if(below>=above&&below>=220){top=r.bottom+6; sheet.style.maxHeight=Math.floor(below)+"px"}
+    else if(above>=220){sheet.style.maxHeight=Math.floor(above)+"px"; top=r.top-6-Math.min(sh,Math.floor(above))}
+    else top=Math.max(8,vh-8-sh)}
+  sheet.style.top=Math.round(top)+"px";
+  try{x.focus({preventScroll:true})}catch(e){}
+}
 function table(){
   var H=S.data.hourly, i0=S.day?0:nowIndex(), rows=[], lastDay=null, hasVis=H.visibility&&H.visibility.some(function(v){return v!=null});
   var sunsAdded={};
@@ -1431,9 +1563,9 @@ function table(){
     var j=jd(i), wl=cellLevel(j,"wind"), il=cellLevel(j,"ice"), rl=cellLevel(j,"rain"), vl=cellLevel(j,"vis");
     (function(idx){
       var hc=hourConf(idx);
-      rows.push(h("tr",{class:(idx===i0&&!S.day?"now":"")+(S.sel===idx?" sel":""),onclick:function(){S.sel=S.sel===idx?null:idx;render();window.scrollTo({top:0,behavior:"smooth"})}},
+      rows.push(h("tr",{class:(idx===i0&&!S.day?"now":"")+(S.sel===idx?" sel":""),onclick:function(ev){openWhy(idx,ev.currentTarget)}},
         h("td",{text:hm(t)}),
-        h("td",{class:"v "+call(j).cls,text:call(j).w}),
+        h("td",{class:"v "+call(j).cls,text:call(j).w,role:"button",tabindex:"0","aria-label":call(j).w+" at "+hm(t)+". Why this call?",onkeydown:function(ev){if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();openWhy(idx,ev.currentTarget.parentNode)}}}),
         h("td",{class:wl>=0?"l"+wl:null},sp(H.wind_speed_10m[idx]),h("small",{class:"dir",text:" "+compass(H.wind_direction_10m[idx])})),
         h("td",{class:wl>=0?"l"+wl:null,text:sp(H.wind_gusts_10m[idx])}),
         h("td",{class:il>=0?"l"+il:null,text:r0(H.temperature_2m[idx])}),
@@ -1445,7 +1577,7 @@ function table(){
   }
   var head=h("tr",null,h("th",{text:"Time"}),h("th",{text:"Call"}),h("th",null,"Wind",h("small",{text:WU()+" dir"})),h("th",null,"Gust",h("small",{text:WU()})),
     h("th",null,"Temp",h("small",{text:"°C"})),h("th",null,"RH",h("small",{text:"%"})),h("th",null,"Precip",h("small",{text:"mm/h"})),hasVis?h("th",null,"Vis",h("small",{text:"m"})):null,S.ens?h("th",null,"Conf",h("small",{text:"%"})):null);
-  return h("div",{class:"panel tablewrap"},h("table",null,h("thead",null,head),h("tbody",null,rows)),
+  return h("div",{class:"panel tablewrap"},h("p",{class:"whyhint",text:"Tap an hour to see why"}),h("table",null,h("thead",null,head),h("tbody",null,rows)),
     hasVis?null:h("p",{class:"note",style:"font-size:13px;color:var(--muted);margin:0",text:"This model doesn't forecast visibility, so fog isn't checked. Switch to Best or HRRR for fog."}));
 }
 function legend(){
