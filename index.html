@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-07f";</script>
+<script>var APP_VER="2026-12-13a";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -479,7 +479,7 @@ var LIMITS={
   wind:{caution:25, dodgy:35, nogo:60},          /* km/h (dodgy = EXTREME CAUTION level) at ground level, sustained or gust, whichever is higher */
   vis:{caution:100, nogo:6},                     /* metres: under ~330 ft keep it close, under ~20 ft no-go */
   rain:{wet:0.3, hammer:5, nogo:15},             /* mm/h: 0.3+ = wet, rain spinner needed for a clean shot; 5+ = caution (hammering); 15+ = no-go */
-  icing:{maxTemp:1, rh:90, spread:2},
+  icing:{maxTemp:1, rh:90, spread:2, ceiling:120, aloft:270},  /* aloft: 0°C line within 270 m of the ground puts the top of a 120 m flight at about +1°C or colder (the +1°C line sits ~150 m under the 0°C line) */
   mist:{rh:93, vis:5000, spread:1.5, sat:95},            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
   strikeMinutes:30                               /* 30-30 rule: wait 30 min after last thunder */
 };
@@ -524,6 +524,10 @@ function WU(){return S.unit==="ms"?"m/s":"km/h"}
 function sp(v){return v==null?"–":String(Math.round(S.unit==="ms"?v/3.6:v))}
 function visTxt(m){if(m==null)return "–"; if(m>=10000)return "10k+"; if(m>=1000)return (m/1000).toFixed(m>=5000?0:1)+"k"; return String(Math.round(m))}
 function ft(m){return Math.round(m*3.281)}
+/* freezing level: Open-Meteo gives the 0°C line above sea level; the app works in height above the ground */
+function fzAgl(H,i,D){var v=H.freezing_level_height?H.freezing_level_height[i]:null; if(v==null)return null; var el=D&&D.elevation!=null?D.elevation:(S.data&&S.data.elevation!=null?S.data.elevation:0); return Math.max(0,v-el)}
+function fzTxt(m){if(m==null)return "–"; if(m<5)return "Sfc"; if(m>=1000)return (m/1000).toFixed(1)+"k"; return String(Math.round(m/10)*10)}
+function fzLong(m){if(m==null)return "No forecast"; if(m<5)return "At the ground"; var r=m>=1000?Math.round(m/50)*50:Math.round(m/10)*10; return r.toLocaleString("en-CA")+" m ("+(Math.round(ft(r)/10)*10).toLocaleString("en-CA")+" ft) above ground"}
 
 /* the word and colour for an hour: blue WET sits between GO and CAUTION */
 function call(j){return j.l===0&&j.wet?{w:"WET",c:"var(--wet)",k:"wet",cls:"lw",r:.5}:{w:LV[j.l],c:LC[j.l],k:String(j.l),cls:"l"+j.l,r:j.l}}
@@ -565,8 +569,17 @@ function judge(i,D){
   if(T!=null&&T<=LIMITS.icing.maxTemp){
     var wet=(p!=null&&p>0)||(vis!=null&&vis<1000)||FOGGY.indexOf(code)>=0||DRIZZLE.indexOf(code)>=0;
     var damp=(rh!=null&&rh>=LIMITS.icing.rh)||(td!=null&&T-td<=LIMITS.icing.spread);
-    if(wet)add(3,"Icing risk: "+T.toFixed(0)+"°C with fog or precipitation","ice");
-    else if(damp)add(2,"Icing possible: "+T.toFixed(0)+"°C, humidity "+r0(rh)+"%","ice");
+    if(wet)add(3,"Icing risk: "+r0(T)+"°C with fog or precipitation","ice");
+    else if(damp)add(2,"Icing possible: "+r0(T)+"°C, humidity "+r0(rh)+"%","ice");
+  }
+  /* icing aloft: warm at the ground, but the 0°C line is low enough that the top of a 120 m flight is at +1°C or colder */
+  var fz=fzAgl(H,i,D);
+  if(T!=null&&T>LIMITS.icing.maxTemp&&fz!=null&&fz<=LIMITS.icing.aloft){
+    var wetA=(p!=null&&p>0)||(vis!=null&&vis<1000)||FOGGY.indexOf(code)>=0||DRIZZLE.indexOf(code)>=0;
+    var dampA=(rh!=null&&rh>=LIMITS.icing.rh)||(td!=null&&T-td<=LIMITS.icing.spread);
+    var fzt="0°C line at "+Math.round(fz)+" m ("+ft(fz)+" ft)";
+    if(wetA)f.push({l:2,t:"Icing aloft: "+fzt+" with fog or precipitation, stay low",k:"ice",aloft:true});
+    else if(dampA)f.push({l:1,t:"Icing aloft possible: "+fzt+", damp air, stay low",k:"ice",aloft:true});
   }
   if(THUNDER.indexOf(code)>=0)add(1,"Thunderstorms forecast, watch the sky","storm");
   var l=f.reduce(function(m,x){return Math.max(m,x.l)},0);
@@ -577,7 +590,7 @@ function judge(i,D){
 function freshRadar(){var r=S.radar; return r&&S.loc&&r.key===S.loc.lat+","+S.loc.lon&&Date.now()/1000-r.time<40*60?r:null}
 function live(i){
   var H=S.data.hourly, c=S.cur||{}, rd=freshRadar(), L={};
-  ["wind_speed_10m","wind_gusts_10m","wind_direction_10m","temperature_2m","relative_humidity_2m","dew_point_2m","weather_code","visibility"].forEach(function(k){L[k]=[c[k]!=null?c[k]:(H[k]?H[k][i]:null)]});
+  ["wind_speed_10m","wind_gusts_10m","wind_direction_10m","temperature_2m","relative_humidity_2m","dew_point_2m","weather_code","visibility","freezing_level_height"].forEach(function(k){L[k]=[c[k]!=null?c[k]:(H[k]?H[k][i]:null)]});
   /* wind: live readings can raise the call but never lower it below the forecast for this hour */
   ["wind_speed_10m","wind_gusts_10m"].forEach(function(k){if(H[k][i]!=null&&(L[k][0]==null||H[k][i]>L[k][0]))L[k]=[H[k][i]]});
   var p=c.precipitation!=null?c.precipitation*4:H.precipitation[i], T=L.temperature_2m[0], byRadar=false, seen=false;
@@ -660,13 +673,18 @@ async function fetchAll(){
   S.modelNote="";
   if(S.day>=2&&(mdl==="ncep_hrrr_conus"||mdl==="gem_hrdps_continental")){mdl="best_match"; S.modelNote="HRRR and HRDPS only reach 2 days out, so this date uses Best."}
   var range=date?"&start_date="+date+"&end_date="+date:"&forecast_hours=48&forecast_days=3";
-  var hourly=base+"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m&daily=sunrise,sunset"+range+"&models="+mdl;
+  var hourly=base+"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,freezing_level_height&daily=sunrise,sunset"+range+"&models="+mdl;
   var mins=base+"&minutely_15=precipitation&forecast_minutely_15=24&current=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility";
   var ens="https://ensemble-api.open-meteo.com/v1/ensemble?latitude="+S.loc.lat+"&longitude="+S.loc.lon+"&models=gfs_seamless&hourly=wind_speed_10m,wind_gusts_10m,precipitation,temperature_2m,relative_humidity_2m&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh"+(date?"&start_date="+date+"&end_date="+date:"&forecast_days=3");
   function j(u){return fetch(u).then(function(x){return x.json()})}
   try{
     var r=await Promise.all([j(hourly),date?null:j(mins).catch(function(){return null}),j(ens).catch(function(){return null})]);
     if(r[0].error)throw new Error(r[0].reason||"error");
+    /* HRDPS doesn't give a freezing level: borrow GFS's for the same hours */
+    var FH=r[0].hourly; if(FH&&!(FH.freezing_level_height&&FH.freezing_level_height.some(function(v){return v!=null}))){
+      try{var G=await getJSON(base+"&hourly=freezing_level_height"+range+"&models=gfs_seamless",5000), map={};
+        if(G&&G.hourly&&G.hourly.time){G.hourly.time.forEach(function(t,k){map[t]=G.hourly.freezing_level_height[k]}); FH.freezing_level_height=FH.time.map(function(t){return map[t]!=null?map[t]:null}); r[0].fzSrc="GFS"}
+      }catch(e){}}
     S.data=r[0]; S.tzo=r[0].utc_offset_seconds; S.mins=r[1]&&r[1].minutely_15?r[1].minutely_15:null; S.cur=r[1]&&r[1].current?r[1].current:null; S.ens=parseEns(r[2]); S.fetched=Date.now(); S.sel=null;
     if(!S.day){setTimeout(checkLightning,0); setTimeout(siteRadar,0); setTimeout(areaRadar,0); setTimeout(loadSteer,0); setTimeout(loadPlaces,0)}
   }catch(e){S.err="Couldn't get the forecast. Check your connection and try again."}
@@ -711,7 +729,7 @@ var OUT={key:"",at:0,days:{}};
 async function loadOutlook(){
   if(!S.loc)return; var key=S.loc.lat+","+S.loc.lon+","+(S.shelter?1:0); if(OUT.key===key&&Date.now()-OUT.at<3600000)return; OUT.key=key; OUT.at=Date.now();
   try{
-    var D=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+S.loc.lat+"&longitude="+S.loc.lon+"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,visibility,wind_speed_10m,wind_gusts_10m,is_day&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh&forecast_days=16").then(function(r){return r.json()});
+    var D=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+S.loc.lat+"&longitude="+S.loc.lon+"&hourly=temperature_2m,relative_humidity_2m,dew_point_2m,precipitation,weather_code,visibility,wind_speed_10m,wind_gusts_10m,freezing_level_height,is_day&timezone=auto&timeformat=unixtime&wind_speed_unit=kmh&forecast_days=16").then(function(r){return r.json()});
     if(!D.hourly||OUT.key!==key)return;
     var H=D.hourly, off=D.utc_offset_seconds||0, now=Date.now()/1000, today=Math.floor((now+off)/86400), acc={};
     for(var i=0;i<H.time.length;i++){
@@ -1242,7 +1260,9 @@ function briefing(i0,end){
     if(ice==null&&cellLevel(judge(i),"ice")>=0)ice=i; if(th==null&&THUNDER.indexOf(H.weather_code[i])>=0)th=i}
   if(fog!=null&&!(now&&vz(i0)!=null&&vz(i0)<1000))say(fog,mv<LIMITS.vis.caution?"Fog becomes a real factor "+part(H.time[fog])+", with visibility down to about "+Math.round(mv)+" m around "+ck(H.time[fog])+", so keep the drone close.":
     "Some fog or mist is possible "+part(H.time[fog])+", with visibility down to about "+Math.round(mv)+" m around "+ck(H.time[fog])+", which is still workable.");
-  if(ice!=null)say(ice,"It's cold enough for icing "+part(H.time[ice])+", around "+r0(H.temperature_2m[ice])+"°C with moisture in the air, so treat that stretch carefully.");
+  if(ice!=null){var iceF=judge(ice).f.find(function(x){return x.k==="ice"}), iz=fzAgl(H,ice);
+    if(iceF&&iceF.aloft)say(ice,"The freezing level drops to about "+Math.round(iz)+" m ("+ft(iz)+" ft) above the ground "+part(H.time[ice])+", with moisture around, so ice could build near the top of your height. Keep the drone low and watch the props.");
+    else say(ice,"It's cold enough for icing "+part(H.time[ice])+", around "+r0(H.temperature_2m[ice])+"°C with moisture in the air"+(iz!=null&&iz>=5&&iz<=LIMITS.icing.aloft?", and the 0°C line is only "+Math.round(iz)+" m up":"")+", so treat that stretch carefully.")}
   if(th!=null)say(th,"Thunderstorms are possible "+part(H.time[th])+", so watch the sky and the lightning tracker.");
   /* misty drizzle stretches */
   var mists=[],mr=null; for(i=i0;i<end;i++){var mj=jd(i); if(mj.f.some(function(x){return x.k==="mist"})){if(mr)mr.b=i;else{mr={a:i,b:i};mists.push(mr)}}else mr=null}
@@ -1432,6 +1452,7 @@ function verdictCard(){
   var facts=h("div",{class:"facts"},
     h("div",{class:"fact"},h("small",{text:"Wind / gust"}),h("b",{text:sp(val("wind_speed_10m"))+" / "+sp(val("wind_gusts_10m"))+" "+WU()+" "+compass(val("wind_direction_10m"))})),
     h("div",{class:"fact"},h("small",{text:"Temp / humidity"}),h("b",{text:r0(val("temperature_2m"))+"°C / "+r0(val("relative_humidity_2m"))+"%"})),
+    val("freezing_level_height")!=null?h("div",{class:"fact wide"},h("small",{text:"Freezing level (0°C line)"+(S.data.fzSrc?" · "+S.data.fzSrc:"")}),h("b",{text:fzLong(Math.max(0,val("freezing_level_height")-(S.data.elevation||0)))})):null,
     isNow?h("div",{class:"fact wide"},h("small",{text:"Trend, next 2 h"+(j.live.byRadar?" · radar "+hmLong(j.live.rd.time):"")}),h("b",{text:j.tr.bits.length?j.tr.bits.join(" · "):"Steady. No big swing coming."})):null,
     S.sel==null&&!S.day&&rl?h("div",{class:"fact wide"},h("small",{text:"Rain countdown (15-min steps)"}),h("b",{text:rl})):null,
     sun?h("div",{class:"fact"},h("small",{text:"Sunrise"}),h("b",{text:hmLong(sun.rise)})):null,
@@ -1497,11 +1518,13 @@ function whyData(idx){
   }
   /* icing */
   var T=val("temperature_2m"), rh=val("relative_humidity_2m"), td=val("dew_point_2m"), fi=flag("ice");
+  var fzv=val("freezing_level_height"), fz=fzv==null?null:Math.max(0,fzv-(S.data.elevation||0)), fzr=fz==null?"":". 0°C line "+fzLong(fz).replace(" above ground"," up");
   if(T!=null){
-    var ir=r0(T)+"°C, humidity "+r0(rh)+"%"+(td!=null?", dew point "+r0(td)+"°C":"");
-    if(fi&&fi.l===3)put("ice","Icing",3,ir,"At or below +"+L.icing.maxTemp+"°C with fog or precipitation. Ice can build on the props, so that's a no-go.",{word:"icing"});
+    var ir=r0(T)+"°C, humidity "+r0(rh)+"%"+(td!=null?", dew point "+r0(td)+"°C":"")+fzr;
+    if(fi&&fi.aloft)put("ice","Icing aloft",fi.l,ir,"Warm at the ground, but the 0°C line is within "+L.icing.aloft+" m ("+ft(L.icing.aloft)+" ft) of it, so the top of a "+L.icing.ceiling+" m flight is at about +"+L.icing.maxTemp+"°C or colder. "+(fi.l>=2?"With fog or precipitation, ice can build up there: stay well below the 0°C line.":"Damp air, so icing is possible up high: stay low, and it gets worse if fog or precipitation shows up."),{word:"icing aloft"});
+    else if(fi&&fi.l===3)put("ice","Icing",3,ir,"At or below +"+L.icing.maxTemp+"°C with fog or precipitation. Ice can build on the props, so that's a no-go.",{word:"icing"});
     else if(fi)put("ice","Icing",2,ir,"At or below +"+L.icing.maxTemp+"°C with damp air (humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°). Icing is possible. It becomes a no-go if fog or precipitation shows up.",{word:"possible icing"});
-    else if(T>L.icing.maxTemp)put("ice","Icing",-1,ir,"Above the +"+L.icing.maxTemp+"°C icing line.");
+    else if(T>L.icing.maxTemp)put("ice","Icing",-1,ir,"Above the +"+L.icing.maxTemp+"°C icing line"+(fz==null?".":fz>L.icing.aloft?", and the 0°C line is well above your "+L.icing.ceiling+" m ceiling.":", and the 0°C line is low but the air is dry, so no icing flag."));
     else put("ice","Icing",-1,ir,"Cold enough, but the air is dry, so no icing flag.");
   }
   /* mist and saturated air */
@@ -1553,13 +1576,13 @@ function openWhy(idx,row){
   try{x.focus({preventScroll:true})}catch(e){}
 }
 function table(){
-  var H=S.data.hourly, i0=S.day?0:nowIndex(), rows=[], lastDay=null, hasVis=H.visibility&&H.visibility.some(function(v){return v!=null});
+  var H=S.data.hourly, i0=S.day?0:nowIndex(), rows=[], lastDay=null, hasVis=H.visibility&&H.visibility.some(function(v){return v!=null}), hasFz=H.freezing_level_height&&H.freezing_level_height.some(function(v){return v!=null}), cols=String(8+(hasVis?1:0)+(hasFz?1:0)+(S.ens?1:0));
   var sunsAdded={};
   for(var i=i0;i<H.time.length;i++){
     var t=H.time[i], dk=dayKey(t);
-    if(dk!==lastDay){lastDay=dk; rows.push(h("tr",{class:"day"},h("td",{colspan:"9",text:dayName(t)})))}
+    if(dk!==lastDay){lastDay=dk; rows.push(h("tr",{class:"day"},h("td",{colspan:cols,text:dayName(t)})))}
     var sun=sunFor(t);
-    if(sun)[["rise","Sunrise"],["set","Sunset"]].forEach(function(s){var st=sun[s[0]]; if(st>=t&&st<t+3600&&!sunsAdded[st]){sunsAdded[st]=1; rows.push(h("tr",{class:"sun"},h("td",{colspan:"9",text:(s[0]==="rise"?"☀ ":"☾ ")+s[1]+" "+hmLong(st)})))}});
+    if(sun)[["rise","Sunrise"],["set","Sunset"]].forEach(function(s){var st=sun[s[0]]; if(st>=t&&st<t+3600&&!sunsAdded[st]){sunsAdded[st]=1; rows.push(h("tr",{class:"sun"},h("td",{colspan:cols,text:(s[0]==="rise"?"☀ ":"☾ ")+s[1]+" "+hmLong(st)})))}});
     var j=jd(i), wl=cellLevel(j,"wind"), il=cellLevel(j,"ice"), rl=cellLevel(j,"rain"), vl=cellLevel(j,"vis");
     (function(idx){
       var hc=hourConf(idx);
@@ -1572,11 +1595,12 @@ function table(){
         h("td",{class:il>=0?"l"+il:null,text:r0(H.relative_humidity_2m[idx])}),
         h("td",{class:rl>0?"l"+rl:rl===0?"lw":(THUNDER.indexOf(H.weather_code[idx])>=0?"l1":null),text:(H.precipitation[idx]==null?"–":H.precipitation[idx].toFixed(1))+(THUNDER.indexOf(H.weather_code[idx])>=0?" ⚡":"")}),
         hasVis?h("td",{class:vl>=0?"l"+vl:null,text:visTxt(H.visibility[idx])}):null,
+        hasFz?(function(){var fz=fzAgl(H,idx), fx=j.f.find(function(x){return x.k==="ice"&&x.aloft}); return h("td",{class:fx?"l"+fx.l:null,text:fzTxt(fz)})})():null,
         S.ens?h("td",{class:hc==null?null:hc>=75?"cg":hc>=55?"cy":"cr",text:hc==null?"–":hc+"%"}):null));
     })(i);
   }
   var head=h("tr",null,h("th",{text:"Time"}),h("th",{text:"Call"}),h("th",null,"Wind",h("small",{text:WU()+" dir"})),h("th",null,"Gust",h("small",{text:WU()})),
-    h("th",null,"Temp",h("small",{text:"°C"})),h("th",null,"RH",h("small",{text:"%"})),h("th",null,"Precip",h("small",{text:"mm/h"})),hasVis?h("th",null,"Vis",h("small",{text:"m"})):null,S.ens?h("th",null,"Conf",h("small",{text:"%"})):null);
+    h("th",null,"Temp",h("small",{text:"°C"})),h("th",null,"RH",h("small",{text:"%"})),h("th",null,"Precip",h("small",{text:"mm/h"})),hasVis?h("th",null,"Vis",h("small",{text:"m"})):null,hasFz?h("th",{title:"Freezing level: height of the 0°C line above the ground"},"0°C",h("small",{text:"m up"})):null,S.ens?h("th",null,"Conf",h("small",{text:"%"})):null);
   return h("div",{class:"panel tablewrap"},h("p",{class:"whyhint",text:"Tap an hour to see why"}),h("table",null,h("thead",null,head),h("tbody",null,rows)),
     hasVis?null:h("p",{class:"note",style:"font-size:13px;color:var(--muted);margin:0",text:"This model doesn't forecast visibility, so fog isn't checked. Switch to Best or HRRR for fog."}));
 }
@@ -1587,6 +1611,7 @@ function legend(){
     h("li",{text:"Fog: caution under "+L.vis.caution+" m (~"+ft(L.vis.caution)+" ft), no-go under "+L.vis.nogo+" m (~"+ft(L.vis.nogo)+" ft). Forecasts rarely go that low, so trust your eyes."}),
     h("li",{text:"Rain: blue WET from "+L.rain.wet+" mm/h (spinner on), caution when it's hammering at "+L.rain.hammer+" mm/h, no-go at "+L.rain.nogo+" mm/h and up."}),
     h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, extreme caution with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
+    h("li",{text:"Freezing level (0°C column, metres above the ground): when it's warmer than +"+L.icing.maxTemp+"°C at the ground but the 0°C line is within "+L.icing.aloft+" m (~"+ft(L.icing.aloft)+" ft), the top of a "+L.icing.ceiling+" m flight is at +"+L.icing.maxTemp+"°C or colder. Extreme caution with fog or precipitation, caution with damp air. Stay low. HRDPS has no freezing level, so it borrows GFS's."}),
     h("li",{text:"Lightning: any strike within 10 km in Environment Canada's lightning data = no-go until "+L.strikeMinutes+" min after the last one (30-30 rule). Checked every 5 min, Canada only. Thunderstorms in the forecast = caution. Tap Report lightning for anything you see or hear yourself; Undo report takes it back."})),
     h("p",{style:"margin:0",text:"Right now is live: Environment Canada radar over the site for rain (above +2°C, Canada and border areas) and 15-minute conditions for wind, temperature and fog. Wind uses whichever is higher, live or forecast. The table below it is the hourly forecast. Trends (easing, building, lifting) are notes only and never loosen a limit."}),
     h("p",{style:"margin:0",text:"Confidence: how many of 31 GFS ensemble runs land on the same call for that hour, capped by days out (98% today down to 22% at 15 days). Under 55%, or 6+ days out, you get a warning."}),
