@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-13b";</script>
+<script>var APP_VER="2026-12-13c";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -480,7 +480,7 @@ var LIMITS={
   vis:{caution:100, nogo:6},                     /* metres: under ~330 ft keep it close, under ~20 ft no-go */
   rain:{wet:0.3, hammer:5, nogo:15},             /* mm/h: 0.3+ = wet, rain spinner needed for a clean shot; 5+ = caution (hammering); 15+ = no-go */
   icing:{maxTemp:1, rh:90, spread:2, ceiling:120, aloft:270},  /* aloft: 0°C line within 270 m of the ground puts the top of a 120 m flight at about +1°C or colder (the +1°C line sits ~150 m under the 0°C line) */
-  mist:{rh:93, vis:5000, spread:1.5, sat:95, winterSat:94},  /* winterSat: Nov to Mar, 94%+ humidity alone flags "Misty conditions possible" (a note, not a call change) */            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
+  mist:{rh:93, vis:5000, spread:1.5, sat:94, satSpread:1, calm:15},  /* "Misty conditions possible" note (no change to the call): dew point within satSpread° with sustained wind under calm km/h; sat is the humidity fallback when there is no dew point */            /* fine drizzle / wet mist under the wet line: spinner on, FPV fogs up */            /* at or below +1 °C with moisture */
   strikeMinutes:30                               /* 30-30 rule: wait 30 min after last thunder */
 };
 /* ===== Buy Me a Coffee. Paste the full page link between the quotes, e.g. "https://buymeacoffee.com/yourname". Left empty, the coffee section stays hidden. ===== */
@@ -533,8 +533,6 @@ function fzLong(m){if(m==null)return "No forecast"; if(m<5)return "At the ground
 function call(j){return j.l===0&&j.wet?{w:"WET",c:"var(--wet)",k:"wet",cls:"lw",r:.5}:{w:LV[j.l],c:LC[j.l],k:String(j.l),cls:"l"+j.l,r:j.l}}
 function flagColor(x){return x.wet?"var(--wet)":LC[x.l]}
 /* ===== the go / no-go call for one hour ===== */
-/* winter months at the site (Nov to Mar, flipped south of the equator) */
-function isWinter(t){var d=new Date(((t||Date.now()/1000)+(S.tzo||0))*1000), m=d.getUTCMonth(), w=m>=10||m<=2; return S.loc&&S.loc.lat<0?!w:w}
 function isMist(p,code,rh,T,td,vis){
   var M=LIMITS.mist, humid=rh!=null&&rh>=M.rh, tight=T!=null&&td!=null&&T-td<=M.spread;
   if(DRIZZLE.indexOf(code)>=0)return true;
@@ -566,8 +564,8 @@ function judge(i,D){
   /* misty drizzle: too light to count as rain, but it beads on the lens and fogs the FPV feed */
   if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&isMist(p,code,rh,T,td,vis))
     f.push({l:0,t:"Misty: fine drizzle, rain spinner on, FPV feed may fog up, don't rely on it",k:"mist",wet:true});
-  else if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&rh!=null&&((isWinter(H.time?H.time[i]:null)&&rh>=LIMITS.mist.winterSat)||(rh>=LIMITS.mist.sat&&(td==null||T==null||T-td<=1))))
-    f.push({l:0,t:"Misty conditions possible ("+r0(rh)+"% humidity): FPV feed may fog",k:"damp"});
+  else if(!f.some(function(x){return x.wet||x.k==="vis"})&&(T==null||T>LIMITS.icing.maxTemp)&&(ws==null||ws<LIMITS.mist.calm)&&(T!=null&&td!=null?T-td<=LIMITS.mist.satSpread:rh!=null&&rh>=LIMITS.mist.sat))
+    f.push({l:0,t:"Misty conditions possible: dew point within "+(T!=null&&td!=null?Math.max(0,T-td).toFixed(1)+"°":"1°")+", light wind ("+r0(rh)+"% humidity), FPV feed may fog",k:"damp"});
   if(T!=null&&T<=LIMITS.icing.maxTemp){
     var wet=(p!=null&&p>0)||(vis!=null&&vis<1000)||FOGGY.indexOf(code)>=0||DRIZZLE.indexOf(code)>=0;
     var damp=(rh!=null&&rh>=LIMITS.icing.rh)||(td!=null&&T-td<=LIMITS.icing.spread);
@@ -1612,7 +1610,7 @@ function legend(){
     h("li",{text:"Wind at ground, sustained or gust: caution "+sp(L.wind.caution)+", extreme caution "+sp(L.wind.dodgy)+", no-go "+sp(L.wind.nogo)+" "+WU()+". Sheltered drops it one level."}),
     h("li",{text:"Fog: caution under "+L.vis.caution+" m (~"+ft(L.vis.caution)+" ft), no-go under "+L.vis.nogo+" m (~"+ft(L.vis.nogo)+" ft). Forecasts rarely go that low, so trust your eyes."}),
     h("li",{text:"Rain: blue WET from "+L.rain.wet+" mm/h (spinner on), caution when it's hammering at "+L.rain.hammer+" mm/h, no-go at "+L.rain.nogo+" mm/h and up."}),
-    h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed. Misty conditions possible: a note (no change to the call) from "+LIMITS.mist.winterSat+"% humidity November to March, or "+LIMITS.mist.sat+"% with dew point within 1° the rest of the year."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, extreme caution with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
+    h("li",{text:"Mist: fine drizzle or wet mist under "+LIMITS.rain.wet+" mm/h (humidity "+LIMITS.mist.rh+"%+ or dew point within "+LIMITS.mist.spread+"°) shows blue WET: spinner on, and don't rely on the FPV feed. Misty conditions possible: a note, no change to the call, when the dew point is within "+LIMITS.mist.satSpread+"° of the temperature and the wind is under "+sp(LIMITS.mist.calm)+" "+WU()+". That's about 94% humidity on a cold day, and it works the same in any climate."}),h("li",{text:"Icing: at +"+L.icing.maxTemp+"°C or colder, no-go with fog or precipitation, extreme caution with humidity "+L.icing.rh+"%+ or dew point within "+L.icing.spread+"°."}),
     h("li",{text:"Freezing level (0°C column, metres above the ground): when it's warmer than +"+L.icing.maxTemp+"°C at the ground but the 0°C line is within "+L.icing.aloft+" m (~"+ft(L.icing.aloft)+" ft), the top of a "+L.icing.ceiling+" m flight is at +"+L.icing.maxTemp+"°C or colder. Extreme caution with fog or precipitation, caution with damp air. Stay low. HRDPS has no freezing level, so it borrows GFS's."}),
     h("li",{text:"Lightning: any strike within 10 km in Environment Canada's lightning data = no-go until "+L.strikeMinutes+" min after the last one (30-30 rule). Checked every 5 min, Canada only. Thunderstorms in the forecast = caution. Tap Report lightning for anything you see or hear yourself; Undo report takes it back."})),
     h("p",{style:"margin:0",text:"Right now is live: Environment Canada radar over the site for rain (above +2°C, Canada and border areas) and 15-minute conditions for wind, temperature and fog. Wind uses whichever is higher, live or forecast. The table below it is the hourly forecast. Trends (easing, building, lifting) are notes only and never loosen a limit."}),
