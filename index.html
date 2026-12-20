@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-13c";</script>
+<script>var APP_VER="2026-12-19a";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -679,6 +679,12 @@ async function fetchAll(){
   function j(u){return fetch(u).then(function(x){return x.json()})}
   try{
     var r=await Promise.all([j(hourly),date?null:j(mins).catch(function(){return null}),j(ens).catch(function(){return null})]);
+    /* HRRR and HRDPS don't cover every location (e.g. HRRR skips the BC coast north of Vancouver Island, HRDPS skips the southern US).
+       Open-Meteo answers "No data is available for this location": use Best for this spot instead of failing with a connection error. */
+    if(r[0].error&&mdl!=="best_match"&&/no data is available/i.test(r[0].reason||"")){
+      var unavail=mdl; mdl="best_match";
+      r[0]=await j(hourly.replace("&models="+unavail,"&models=best_match"));
+      if(!r[0].error)S.modelNote=(unavail==="ncep_hrrr_conus"?"HRRR":"HRDPS")+" doesn't cover this location, so this uses Best.";}
     if(r[0].error)throw new Error(r[0].reason||"error");
     /* HRDPS doesn't give a freezing level: borrow GFS's for the same hours */
     var FH=r[0].hourly; if(FH&&!(FH.freezing_level_height&&FH.freezing_level_height.some(function(v){return v!=null}))){
@@ -1250,10 +1256,10 @@ function briefing(i0,end){
   var sev=pkW>=LIMITS.wind.nogo?", which is a hard no-go":pkW>=LIMITS.wind.dodgy?", which calls for extreme caution":", so shots get less stable";
   if(pkW<25)say(pkI,"Winds stay light "+all()+".");
   else if(pkW<C)say(pkI,"Expect a "+(pdir?pdir+" ":"")+"breeze, gusting up to "+sp(pkW)+" "+WU()+" "+part(H.time[pkI])+", but nothing over your limits.");
-  else if(pkI===i0)say(pkI,(now?"It's already gusty":"It's gusty from the start")+", near "+sp(pkW)+" "+WU()+""+sev+(after>=0?", and it doesn't ease below "+sp(C)+" until about "+ck(H.time[after])+".":", and it stays above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
+  else if(pkI===i0)say(pkI,(now?"It's already gusty":"It's gusty from the start")+", near "+sp(pkW)+" "+WU()+""+sev+(after>=0?", and it doesn't ease below "+sp(C)+" "+WU()+" until about "+ck(H.time[after])+".":", and it stays above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
   else say(pkI,(first===i0?(now?"It's already gusty":"It's gusty from the start")+", and gusts keep building to near "+sp(pkW)+" "+WU()+" around "+ck(H.time[pkI]):
       (gmax.pk>=1?"Wind picks up too":"Wind is the one to watch")+(pkI===first?": gusts jump to around "+sp(pkW)+" "+WU()+" from about "+ck(H.time[first]):": gusts climb past "+sp(C)+" "+WU()+" from about "+ck(H.time[first])+", peaking near "+sp(pkW)+" "+WU()+" around "+ck(H.time[pkI])))+
-    sev+(after>=0?", then ease below "+sp(C)+" by about "+ck(H.time[after])+".":", and stay above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
+    sev+(after>=0?", then ease below "+sp(C)+" "+WU()+" by about "+ck(H.time[after])+".":", and stay above "+sp(C)+" "+REST+".")+(S.shelter?" Your sheltered site takes some of the edge off.":""));
   /* fog, icing, thunder */
   var fog=null,mv=null,ice=null,th=null;
   for(i=i0;i<end;i++){var v=H.visibility?H.visibility[i]:null; if(v!=null&&v<1000&&(mv==null||v<mv)){mv=v;fog=i}
@@ -1322,7 +1328,7 @@ function dayAhead(){
     var v=H.visibility?H.visibility[i]:null; if(v!=null&&(minVis==null||v<minVis)){minVis=v;minVisT=H.time[i]}
   }
   var bits=[];
-  if(ws.length)bits.push("Wind "+sp(Math.min.apply(0,ws))+"–"+sp(Math.max.apply(0,ws))+" "+WU()+(pgT?", strongest gust "+sp(pg)+" around "+hm(pgT):"")+".");
+  if(ws.length)bits.push("Wind "+sp(Math.min.apply(0,ws))+"–"+sp(Math.max.apply(0,ws))+" "+WU()+(pgT?", strongest gust "+sp(pg)+" "+WU()+" around "+hm(pgT):"")+".");
   if(ts.length)bits.push("Temps "+Math.round(Math.min.apply(0,ts))+" to "+Math.round(Math.max.apply(0,ts))+"°C.");
   if(rainHrs.length)bits.push("About "+rain.toFixed(1)+" mm of rain, mostly "+hm(rainHrs[0])+" to "+hm(rainHrs[rainHrs.length-1]+3600)+".");
   else bits.push("Staying dry.");
@@ -1334,7 +1340,7 @@ function dayAhead(){
 }
 /* the brief on the card: one big button that opens the full-screen read */
 function aheadBlock(title){
-  return h("div",{class:"ahead"},h("button",{class:"briefbtn","aria-label":"Read the weather brief",onclick:function(){try{openBrief(title)}catch(e){closeBrief(); S.toast="The brief hit a snag ("+(e&&e.message||e)+"). Send Claude a screenshot of this."; render(); setTimeout(function(){S.toast="";render()},8000)}}},
+  return h("div",{class:"ahead"},h("button",{class:"briefbtn","aria-label":"Read the weather brief",onclick:function(){try{openBrief(title)}catch(e){closeBrief(); S.toast="The brief hit a snag ("+(e&&e.message||e)+"). If it keeps happening, send a screenshot."; render(); setTimeout(function(){S.toast="";render()},8000)}}},
     h("span",{text:"Read the brief"}),(function(){var a=h("span",{class:"barr","aria-hidden":"true"}); a.innerHTML='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>'; return a})()));
 }
 /* numbers, times and units get picked out in the full-screen brief */
