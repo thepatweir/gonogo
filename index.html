@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-19c";</script>
+<script>var APP_VER="2026-12-19d";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -900,7 +900,8 @@ async function makeStory(){
   c.font="500 28px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText(now?"RIGHT NOW":"WORST DAYLIGHT HOUR",P,y+48);
   y+=120;
   /* headline + the brief, shrunk to fit; the windows line (last) always stays */
-  var top=y, bottom=1330, head=da.head, body=da.lines.map(function(l){return l.t}), fit=null;
+  var skyEv=da.lines.filter(function(l){return l.sky}).map(function(l){return l.ev});
+  var top=y, bottom=skyEv.length?1218:1330, head=da.head, body=da.lines.filter(function(l){return !l.sky}).map(function(l){return l.t}), fit=null;
   function tryFit(hs,bs,list){
     var hr="600 "+hs+"px "+F, hl=storyLayout(c,head,W-2*P,hs,hr,hr), h1=hl.length*hs*1.08+24;
     var br="400 "+bs+"px "+F, bb="600 "+bs+"px "+F, paras=list.map(function(t){return storyLayout(c,t,W-2*P,bs,br,bb)}), lh=Math.round(bs*1.24);
@@ -910,6 +911,24 @@ async function makeStory(){
   while(!fit){for(var bs=44;bs>=34&&!fit;bs-=2)fit=tryFit(Math.round(bs*1.45),bs,list); if(!fit){if(list.length<=2){fit=tryFit(46,32,list.slice(-1))||tryFit(46,30,[]); break} list.splice(list.length-2,1)}}
   y=top+fit.hs; y=storyDraw(c,fit.hl,P,y,Math.round(fit.hs*1.08),fit.hr,fit.hr,"#fff","#fff")+24-Math.round(fit.hs*1.08)+fit.lh;
   fit.paras.forEach(function(pl,n){y=storyDraw(c,pl,P,y,fit.lh,fit.br,fit.bb,n?"rgba(255,255,255,.88)":"#fff","#ffd166")+Math.round(fit.bs*.55)});
+  /* compact sunrise/sunset predictions, always shown when available */
+  if(skyEv.length){
+    var ky=1252;
+    c.font="500 24px "+M; c.fillStyle="rgba(255,255,255,.65)"; c.fillText("SUNRISE & SUNSET",P,ky);
+    skyEv.forEach(function(e,n){
+      var Wd=e.windows, name=(e.kind==="rise"?"Sunrise":"Sunset")+(S.day?"":skyDayWord(e.t));
+      var parts=[[name+" "+ck(e.t),"#fff",600]];
+      if(e.score!=null)parts.push([e.label+" "+e.score+"/100","#ffc27a",500]);
+      parts.push(["Golden "+ck(Wd.golden[0])+"\u2013"+ck(Wd.golden[1]),"#ffc27a",500]);
+      var yy=ky+40+n*40, sep="  \u00b7  ", size=30, wide=1e9;
+      for(;size>20;size--){wide=0; parts.forEach(function(p,q){if(q){c.font="500 "+(size-2)+"px "+F; wide+=c.measureText(sep).width} c.font=p[2]+" "+size+"px "+F; wide+=c.measureText(p[0]).width}); if(wide<=W-2*P)break}
+      var x=P;
+      parts.forEach(function(p,q){
+        if(q){c.font="500 "+(size-2)+"px "+F; c.fillStyle="rgba(255,255,255,.45)"; c.fillText(sep,x,yy); x+=c.measureText(sep).width}
+        c.font=p[2]+" "+size+"px "+F; c.fillStyle=p[1]; c.fillText(p[0],x,yy); x+=c.measureText(p[0]).width;
+      });
+    });
+  }
   /* hour-by-hour strip */
   var sy=1390, n=end-i0, bw=(W-2*P)/Math.max(1,n);
   c.font="500 26px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText(now?"NEXT "+n+" HOURS":"DAYLIGHT HOURS",P,sy-22);
@@ -1912,7 +1931,7 @@ function skyBriefParas(H){
       ? " Blue hour runs "+ck(W.blue[0])+" to "+ck(W.blue[1])+", and golden hour "+ck(W.golden[0])+" to "+ck(W.golden[1])+"."
       : " Golden hour runs "+ck(W.golden[0])+" to "+ck(W.golden[1])+", and blue hour "+ck(W.blue[0])+" to "+ck(W.blue[1])+".";
     var k=0; for(var i=1;i<H.time.length;i++)if(Math.abs(H.time[i]-e.t)<Math.abs(H.time[k]-e.t))k=i;
-    return {t:t,at:e.t,rain:H.precipitation[k]||0,wind:Math.max(H.wind_speed_10m[k]||0,H.wind_gusts_10m[k]||0),
+    return {t:t,sky:true,kind:e.kind,ev:e,at:e.t,rain:H.precipitation[k]||0,wind:Math.max(H.wind_speed_10m[k]||0,H.wind_gusts_10m[k]||0),
       vis:H.visibility?H.visibility[k]:null,cc:H.cloud_cover?H.cloud_cover[k]:null,storm:THUNDER.indexOf(H.weather_code[k])>=0};
   });
 }
