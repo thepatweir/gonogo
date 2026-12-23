@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<script>var APP_VER="2026-12-22a";</script>
+<script>var APP_VER="2026-12-22b";</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Go / No-Go: Free Drone Weather Checker</title>
 <meta name="description" content="Free hour-by-hour drone weather go/no-go for Canada and the US. Wind and gusts aloft, rain, visibility, icing and lightning, from HRRR and HRDPS. No sign-up.">
@@ -521,9 +521,12 @@ function fzLong(m){if(m==null)return "No forecast"; if(m<5)return "At the ground
 /* the word and colour for an hour: blue WET sits between GO and CAUTION */
 /* level 2 set by icing alone (ground icing in damp air at or below +1°C, or icing aloft): called ICING POSSIBLE. Same level, colour and key as EXTREME CAUTION */
 function icingOnly2(j){return j.l===2&&j.f.some(function(x){return x.k==="ice"&&x.l===2})&&!j.f.some(function(x){return x.k!=="ice"&&x.l>=2})}
-function call(j){return j.l===0&&j.wet?{w:"WET",c:"var(--wet)",k:"wet",cls:"lw",r:.5}:{w:icingOnly2(j)?"ICING POSSIBLE":LV[j.l],c:LC[j.l],k:String(j.l),cls:"l"+j.l,r:j.l}}
-/* worst call over a stretch: on a tie at level 2, EXTREME CAUTION outranks ICING POSSIBLE */
-function worseCall(ci,worst){return !worst||ci.r>worst.r||(ci.r===worst.r&&worst.w==="ICING POSSIBLE"&&ci.w!=="ICING POSSIBLE")}
+/* level 2 set by wind alone (no icing flag at level 2): called HIGH WINDS. Same level, colour and key as EXTREME CAUTION */
+function windOnly2(j){return j.l===2&&j.f.some(function(x){return x.k==="wind"&&x.l===2})&&!j.f.some(function(x){return x.k!=="wind"&&x.l>=2})}
+function call(j){return j.l===0&&j.wet?{w:"WET",c:"var(--wet)",k:"wet",cls:"lw",r:.5}:{w:icingOnly2(j)?"ICING POSSIBLE":windOnly2(j)?"HIGH WINDS":LV[j.l],c:LC[j.l],k:String(j.l),cls:"l"+j.l,r:j.l}}
+/* worst call over a stretch: on a tie at level 2, EXTREME CAUTION outranks HIGH WINDS and ICING POSSIBLE, and HIGH WINDS outranks ICING POSSIBLE */
+function l2rank(w){return w==="ICING POSSIBLE"?0:w==="HIGH WINDS"?1:2}
+function worseCall(ci,worst){return !worst||ci.r>worst.r||(ci.r===worst.r&&l2rank(ci.w)>l2rank(worst.w))}
 function flagColor(x){return x.wet?"var(--wet)":LC[x.l]}
 /* ===== the go / no-go call for one hour ===== */
 function isMist(p,code,rh,T,td,vis){
@@ -831,7 +834,7 @@ function toast(t){S.toast=t; render(); setTimeout(function(){S.toast="";render()
 function summary(){
   var H=S.data.hourly, w=windowRange(), i0=S.day?w[0]:nowIndex(), end=S.day?w[1]:Math.min(H.time.length,i0+13), out=[], cur=null;
   for(var i=i0;i<end;i++){var j=jd(i), top=j.f[0]?j.f[0].t:"";
-    var c=call(j); if(cur&&cur.k===c.k&&cur.top===top)cur.to=H.time[i]+3600; else{cur={k:c.k,w:c.w,top:top,from:H.time[i],to:H.time[i]+3600}; out.push(cur)}}
+    var c=call(j); if(cur&&cur.k===c.k&&cur.w===c.w&&cur.top===top)cur.to=H.time[i]+3600; else{cur={k:c.k,w:c.w,top:top,from:H.time[i],to:H.time[i]+3600}; out.push(cur)}}
   var lines=out.map(function(b){return hm(b.from)+"–"+hm(b.to)+"  "+b.w+(b.top?" ("+b.top+")":"")});
   var rl=rainLine(), sun=sunFor(H.time[i0]);
   var da=dayAhead();
@@ -902,7 +905,7 @@ async function makeStory(){
   /* big verdict word */
   y+=170; var vsz=200; c.font="600 "+vsz+"px "+F;
   /* ICING POSSIBLE is wider than the slide at 200px, so shrink it to fit; the other verdict words are drawn as before */
-  if(word==="ICING POSSIBLE")while(vsz>60&&c.measureText(word).width>W-(P-8)-P){vsz-=2; c.font="600 "+vsz+"px "+F}
+  if(c.measureText(word).width>W-(P-8)-P)while(vsz>60&&c.measureText(word).width>W-(P-8)-P){vsz-=2; c.font="600 "+vsz+"px "+F}
   c.fillStyle=STORY_COL[lvl]||"#fff"; c.fillText(word,P-8,y);
   c.font="500 28px "+M; c.fillStyle="rgba(255,255,255,.75)"; c.fillText(now?"RIGHT NOW":"WORST DAYLIGHT HOUR",P,y+48);
   y+=120;
@@ -942,10 +945,11 @@ async function makeStory(){
   var sun=sunFor(H.time[i0]); if(sun){c.textAlign="right"; c.fillText("SUNRISE "+hm(sun.rise).toUpperCase()+"  ·  SUNSET "+hm(sun.set).toUpperCase(),W-P,sy-22); c.textAlign="left"}
   for(var k=0;k<n;k++){var cc=call(jd(i0+k)); c.fillStyle=STORY_COL[cc.k]||"#888"; c.fillRect(P+k*bw+2,sy,bw-4,56);
     if(k%3===0){c.fillStyle="rgba(255,255,255,.8)"; c.font="500 24px "+M; c.fillText(hm(H.time[i0+k]),P+k*bw+2,sy+92)}}
-  /* orange hours that are icing-only read ICING POSSIBLE, so the orange legend entry says so when the strip has any */
-  var iceStrip=false; for(var q2=0;q2<n;q2++)if(call(jd(i0+q2)).w==="ICING POSSIBLE")iceStrip=true;
-  var lg=[["GO","0"],["WET","wet"],["CAUTION","1"],[iceStrip?"EXTREME CAUTION / ICING POSSIBLE":"EXTREME CAUTION","2"],["NO-GO","3"]], lx=P, lsz=22; c.font="500 "+lsz+"px "+M;
-  if(iceStrip)while(lsz>14&&lg.reduce(function(a,l){return a+18+8+c.measureText(l[0]).width},0)+62*(lg.length-1)>W-2*P){lsz-=1; c.font="500 "+lsz+"px "+M}
+  /* orange hours can read EXTREME CAUTION, HIGH WINDS (wind only) or ICING POSSIBLE (icing only): the orange legend entry lists the ones the strip has */
+  var oSeen={}; for(var q2=0;q2<n;q2++){var cq=call(jd(i0+q2)); if(cq.k==="2")oSeen[cq.w]=true}
+  var oLab=["EXTREME CAUTION","HIGH WINDS","ICING POSSIBLE"].filter(function(w){return oSeen[w]}), longLg=oLab.length>1||(oLab.length===1&&oLab[0]!=="EXTREME CAUTION");
+  var lg=[["GO","0"],["WET","wet"],["CAUTION","1"],[oLab.length?oLab.join(" / "):"EXTREME CAUTION","2"],["NO-GO","3"]], lx=P, lsz=22; c.font="500 "+lsz+"px "+M;
+  if(longLg)while(lsz>14&&lg.reduce(function(a,l){return a+18+8+c.measureText(l[0]).width},0)+62*(lg.length-1)>W-2*P){lsz-=1; c.font="500 "+lsz+"px "+M}
   lg.forEach(function(l){c.fillStyle=STORY_COL[l[1]]; c.fillRect(lx,sy+118,18,18); c.fillStyle="rgba(255,255,255,.8)"; c.fillText(l[0],lx+26,sy+136); lx+=c.measureText(l[0]).width+62});
   /* numbers */
   var ws=[],gs=0,ts=[],rain=0; for(var q=i0;q<end;q++){ws.push(H.wind_speed_10m[q]||0); gs=Math.max(gs,H.wind_gusts_10m[q]||0); ts.push(H.temperature_2m[q]); rain+=H.precipitation[q]||0}
@@ -1506,7 +1510,7 @@ function whyKey(ev){if(ev.key==="Escape")closeWhy()}
 function openWhy(idx,row){
   if(!S.data)return; closeWhy();
   var d=whyData(idx), H=S.data.hourly;
-  function tag(x){return x.note?"Note":x.wet&&x.l===0?"Wet":x.k==="ice"&&x.l===2?"ICING POSSIBLE":LV[x.l]}
+  function tag(x){return x.note?"Note":x.wet&&x.l===0?"Wet":x.k==="ice"&&x.l===2?"ICING POSSIBLE":x.k==="wind"&&x.l===2?"HIGH WINDS":LV[x.l]}
   function col(x){return x.note?"var(--muted)":x.wet&&x.l===0?"var(--wet)":LC[x.l]}
   var x=h("button",{class:"wx","aria-label":"Close",onclick:closeWhy,text:"✕"});
   var clear=d.ok.filter(function(f){return f.l!==-2}), skip=d.ok.filter(function(f){return f.l===-2});
